@@ -88,5 +88,5 @@ export async function compileResource(metadata, media, owner) {
   });
   const csv = catalog.buildSubmissionCsv(entry);
   if (!isDeepStrictEqual(catalog.parseSubmissionCsv(csv), entry)) throw new Error("目录 CSV 回读不一致");
-  return { manifest, csv, entry, files, warnings };
+  return { manifest, manifestJson: result.manifestJson, csv, entry, files, warnings };
 }

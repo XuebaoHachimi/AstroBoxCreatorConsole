@@ -56,10 +56,11 @@ export function readSnapshot(snapshot, owner) {
   return { ...snapshot, entries, market };
 }
 
-export async function publicSnapshot(owner, allPrs = false) {
+export async function publicSnapshot(owner, allPrs = false, catalogCommit = "main") {
   validateOwner(owner);
+  if (catalogCommit !== "main" && !/^[a-f0-9]{40}$/.test(catalogCommit)) throw new Error("目录提交无效");
   const [indexCsv, listing, market, pending] = await Promise.all([
-    get(raw + repo + "/main/index_v2.csv", false),
+    get(raw + repo + "/" + catalogCommit + "/index_v2.csv", false),
     get(atlas + "/catalog"),
     get(raw + "AstralSightStudios/AstroBox-NG-Plugin-Repo/main/index.json"),
     allPrs ? allReviews() : ownerReviews(owner, get),
@@ -67,7 +68,7 @@ export async function publicSnapshot(owner, allPrs = false) {
   const plugins = market.plugins.filter(p => p.manifest?.name === plugin).map(({ manifest }) => ({
     manifest: { name: manifest.name, api_level: manifest.api_level, version: manifest.version },
   }));
-  return { format: 1, owner, fetchedAt: new Date().toISOString(), indexCsv, games: listing.items,
+  return { format: 1, owner, fetchedAt: new Date().toISOString(), indexCsv, catalogCommit, games: listing.items,
     plugins, pending, pendingScope: allPrs ? "all" : "owner" };
 }
 

@@ -14,6 +14,7 @@ const hook = registerHooks({
 });
 
 export const config = await import("../app/config/publish-static.ts");
+export const { getRepoTopicsForResourceType } = await import("../app/logic/publish/resource-type.ts");
 export const catalog = await import("../app/logic/publish/catalog-format.ts");
 export const protocol = await import("../app/logic/publish/submission-format.ts");
 export const queries = await import("../app/logic/publish/submission-queries.ts");

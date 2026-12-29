@@ -7,9 +7,10 @@ import { resolveMedia } from "./media.mjs";
 import { publicSnapshot, readSnapshot, completeDescription, validateOwner } from "./sources.mjs";
 import { runBatch, selectGames } from "./queue.mjs";
 import { labels } from "./report.mjs";
+import { printDelivery, runDelivery } from "./delivery.mjs";
 
 const usage = [
-  "CreatorConsole CLI · AtlasHub 轻量版（只读线上数据，仅本地写入）",
+  "CreatorConsole CLI · AtlasHub 轻量版（默认只读线上数据）",
   "",
   "  ./abcc atlas list                       查看本人目录、已上架和在审资源",
   "  ./abcc atlas sync [--media]             保存公开目录快照，可选补齐缺失的图标和截图",
@@ -17,6 +18,7 @@ const usage = [
   "  ./abcc atlas prepare <ID...> | --all     生成本地清单、素材映射和队列",
   "  ./abcc atlas compare <ID>                对照已上架提交核验清单、目录和图片",
   "  ./abcc atlas status                     读取上次保存的本地队列",
+  "  ./abcc atlas upload <ID...> | --all      预演资源仓库上传，不创建审核 PR",
   "  ./abcc validate <任务目录>               离线回读清单和原图",
   "",
   "  --release-dir <目录>   本地发行资料，默认 ../release-upload（相对本仓库）",
@@ -25,11 +27,14 @@ const usage = [
   "  --owner <账号>         GitHub 资源归属，默认 XuebaoHachimi",
   "  --offline              使用上次 sync 的快照，不访问网络",
   "  --all-prs              用 gh 查询所有人的在审 PR，默认仅本人",
-  "  --dry-run              prepare 只检查，不写入",
+  "  --dry-run              prepare 只检查，上传默认预演",
+  "  --apply                执行所选远端动作，未指定时不写入 GitHub",
+  "  --edit                 显式更新已上架的本人资源，仅限指定 ID",
+  "  --limit <数量>         本批次最多执行的资源数",
   "  --json                 返回结构化报告",
   "",
   "  --all 仅选 hachimi.*，跳过已上架和在审项。指定已上架 ID 只生成对照资料。",
-  "  未实现上传、发布或更改审核状态。详情见 cli/README.md。",
+  "  上传 --all 只取上次 prepare 队列中已就绪、且资料未变的条目。",
 ].join("\n");
 
 function print(report, json) {
@@ -66,25 +71,29 @@ async function main() {
     allowPositionals: true,
     options: {
       all: flag, offline: flag, media: flag, "all-prs": flag, "dry-run": flag, json: flag, help: { ...flag, short: "h" },
-      "release-dir": path, assets: path, out: path, owner: path,
+      "release-dir": path, assets: path, out: path, owner: path, apply: flag, edit: flag, limit: path,
     },
   });
   if (!positionals.length || values.help) return console.log(usage);
   const [group, command, ...ids] = positionals;
+  const delivery = group === "atlas" && ["upload"].includes(command);
+  if (!delivery && (values.apply || values.edit || values.limit !== undefined)) {
+    throw new Error("--apply、--edit 和 --limit 只适用于远端动作");
+  }
   if (group === "validate" && command && !ids.length) {
     const result = await validateJob(resolve(command));
     return print({ ...result, message: "本地复核通过 " + result.itemId + " · " + result.files + " 份媒体" }, values.json);
   }
-  if (group !== "atlas" || !["list", "sync", "prepare", "check", "compare", "status"].includes(command)) {
+  if (!delivery && (group !== "atlas" || !["list", "sync", "prepare", "check", "compare", "status"].includes(command))) {
     throw new Error("命令不支持，运行 ./abcc --help 查看用法");
   }
-  const executeBatch = ["check", "prepare"].includes(command);
+  const executeBatch = delivery || ["check", "prepare"].includes(command);
   if (values.all && ids.length) throw new Error("游戏 ID 与 --all 不能同时使用");
   if (executeBatch && !(values.all || ids.length)) throw new Error("请指定游戏 ID 或 --all");
   if (command === "compare" && ids.length !== 1) throw new Error("compare 需要一个已上架游戏 ID");
   if (["status", "sync"].includes(command) && (ids.length || values.all)) throw new Error(command + " 无需指定游戏");
   if (values.offline && ["compare", "sync"].includes(command)) throw new Error(command + " 需要访问公开数据");
-  if (values["dry-run"] && command !== "prepare") throw new Error("--dry-run 仅适用于 prepare");
+  if (values["dry-run"] && !delivery && command !== "prepare") throw new Error("--dry-run 仅适用于准备或远端动作");
   if (values.media && command !== "sync") throw new Error("--media 仅适用于 sync");
   const owner = validateOwner(values.owner ?? "XuebaoHachimi");
   const root = resolve(import.meta.dirname, "..");
@@ -92,6 +101,20 @@ async function main() {
   const releaseDir = resolve(values["release-dir"] ?? join(root, "../release-upload"));
   const assetsDir = resolve(values.assets ?? join(releaseDir, "astrobox"));
   const snapshotFile = join(out, "snapshot.json");
+  if (delivery) {
+    if (values.offline) throw new Error("远端动作需要在线核对账号、目录和在审状态");
+    if (values.apply && values["dry-run"]) throw new Error("--apply 与 --dry-run 不能同时使用");
+    if (values.edit && values.all) throw new Error("--edit 只允许明确指定游戏 ID");
+    const limit = values.limit === undefined ? Infinity : Number(values.limit);
+    if (values.limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error("--limit 需要正整数");
+    const report = await runDelivery({
+      owner, command, ids, out, assetsDir, releaseDir, limit,
+      all: !!values.all, apply: !!values.apply, edit: !!values.edit,
+    });
+    printDelivery(report, values.json);
+    if (report.rows.some(row => row.state === "blocked")) process.exitCode = 2;
+    return;
+  }
   if (command === "status") {
     const report = await readJson(join(out, "queue.json"));
     if (report.owner !== owner) throw new Error("上次队列与当前账号不同");

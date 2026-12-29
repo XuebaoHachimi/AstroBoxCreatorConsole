@@ -5,6 +5,7 @@ import { resolveMedia } from "./media.mjs";
 import { readProfile, saveJob, saveJson, saveText } from "./jobs.mjs";
 import { renderQueue } from "./report.mjs";
 import { compileResource } from "./resource.mjs";
+import { fingerprint } from "./upload.mjs";
 import { comparePublished, completeDescription } from "./sources.mjs";
 
 export function selectGames(games, ids) {
@@ -115,6 +116,8 @@ async function runOne(job, snapshot, options) {
   if (errors.length) throw new Error([...errors, ...(media?.missingArtwork ?? [])].join("；"));
 
   const plan = await compileResource(metadata, media, snapshot.owner);
+  row.fingerprint = fingerprint(plan);
+  options.onPlan?.({ row, plan, metadata, registered });
   row.warnings = [...new Set([...row.warnings, ...plan.warnings])];
   if (command === "compare") {
     row.comparison = await comparePublished(plan, registered);
