@@ -55,7 +55,9 @@ test("一个资源提交包含官方清单和全部原图，回读成功才保�
     "media/01-pro-home.png", "media/02-narrow-home.png", "media/03-disclaimer.png"]);
   const manifest = objects.get(files[1].sha).toString();
   assert.equal(manifest.at(-1), "}");
-  assert.equal(JSON.parse(manifest).ext.pluginInstall.data.game_id, id);
+  assert.deepEqual(JSON.parse(manifest).ext, {
+    pluginInstall: { plugin: "AtlasHub", data: { game_id: id } },
+  });
   assert.ok(!manifest.includes(row.receipt));
   assert.equal(repos.get(repo).description, "AstroBox resource of 样本");
   assert.deepEqual(repos.get(repo).topics, ["astrobox-resource"]);

@@ -24,11 +24,11 @@ function verifyManifest(manifest, gameId, warnings) {
     (issue.severity === "error" ? errors : warnings).push(issue.path + " " + issue.reason);
   }
   const ext = manifest.ext;
-  if (manifest.item.restype !== "other" || ext.pluginInstall?.plugin !== plugin ||
-      ext.pluginInstall.data?.game_id !== gameId || !install.canOmitDownloadPackage(ext) ||
-      !ext.bundledResources?.required?.some(row => row.type === "plugin" && row.id === plugin) ||
+  const expected = { pluginInstall: { plugin, data: { game_id: gameId } } };
+  if (manifest.item.restype !== "other" || !isDeepStrictEqual(ext, expected) ||
+      !install.canOmitDownloadPackage(ext) ||
       Object.values(manifest.downloads).some(d => d.file_name || !Number.isSafeInteger(d.versionCode) || d.versionCode < 1)) {
-    errors.push("插件接管、游戏 ID、依赖或无包体设备配置不一致");
+    errors.push("只允许 AtlasHub 按游戏 ID 接管安装，请检查扩展字段和无包体设备配置");
   }
   if (errors.length) throw new Error(errors.join("；"));
 }
@@ -36,7 +36,9 @@ function verifyManifest(manifest, gameId, warnings) {
 export async function compileResource(metadata, media, owner) {
   const { gameId, itemId, itemName, paidType, tags, authors, links, description, downloads } = metadata;
   const warnings = [...metadata.warnings, ...media.warnings];
-  const ext = JSON.parse(install.writePluginInstall("{}", {
+  // Start with an empty custom field. The other resource type needs only the
+  // CreatorConsole install handler. Bundling the same plugin lists it twice.
+  const ext = JSON.parse(install.writePluginInstall("", {
     plugin, fallback: "block", dataText: JSON.stringify({ game_id: gameId }),
   }));
   const icon = await readArtwork(media.icon);
@@ -62,7 +64,6 @@ export async function compileResource(metadata, media, owner) {
     itemId, itemName, description, resourceType: "other", tags, authors, links,
     icon, cover, previews, usePreviewAsCover: false, coverPreviewId: null,
     downloads, trialDownloads: [], enableAstroBoxCreatorFeatures: false, ext,
-    bundledResources: [{ type: "plugin", id: plugin, mode: "required" }],
   };
   const { issues } = validatePublish(form);
   const missing = media.missingArtwork ?? [];

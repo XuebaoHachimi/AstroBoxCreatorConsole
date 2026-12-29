@@ -128,7 +128,9 @@ release-upload/
 
 ## 复核结果
 
-固定使用 `other`，由 `AtlasHub` 插件以 `game_id` 接管安装，并将该插件列为必需依赖。每个设备的版本号和版本代码取自 `version_name`、`release`。不打包游戏本体。
+固定使用 `other`。自定义扩展留空，CreatorConsole 只生成该类型必需的 `ext.pluginInstall`，由 `AtlasHub` 按 `game_id` 接管安装。不要在 `resource.json` 中填写 `ext` 或 `bundledResources`，以免重复列出插件。每个设备的版本号和版本代码取自 `version_name`、`release`。不打包游戏本体。
+
+旧版已准备的批次需要重新运行 `atlas prepare`。对照旧版《土豆兄弟》时，清单的 `ext` 差异来自移除重复的捆绑项。对照不会修改线上资源。
 
 ```sh
 ./abcc atlas compare hachimi.brotato

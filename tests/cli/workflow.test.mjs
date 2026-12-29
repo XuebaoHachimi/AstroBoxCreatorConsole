@@ -32,8 +32,8 @@ test("官方清单、插件接管、下载行和投稿 CSV 在无登录环境下
   assert.equal(manifest.links.length, 3);
   assert.deepEqual(manifest.ext, {
     pluginInstall: { plugin: "AtlasHub", data: { game_id: id } },
-    bundledResources: { required: [{ type: "plugin", id: "AtlasHub" }] },
   });
+  assert.equal(install.canOmitDownloadPackage(manifest.ext), true);
   assert.equal(install.inspectPluginInstall(manifest.ext).fallback, "block");
   assert.deepEqual(Object.keys(manifest.downloads), ["xmb10", "xmb10nfc", "xmb9p"]);
   assert.deepEqual(manifest.downloads.xmb9p, {
@@ -49,6 +49,22 @@ test("官方清单、插件接管、下载行和投稿 CSV 在无登录环境下
   await assert.rejects(validateJob(row.job), /不一致/);
   assert.match((await runBatch(readSnapshot(snapshot(), owner), options)).rows[0].reason, /保留/);
   assert.equal(await readFile(join(row.job, "manifest_v2.json"), "utf8"), "{}");
+});
+
+test("接管安装只声明一次，拒绝手填扩展和旧版重复捆绑清单", async t => {
+  const { options, dir } = await setup(t);
+  const prepare = async () => (await runBatch(readSnapshot(snapshot(), owner), options)).rows[0];
+  const { job } = await prepare();
+  const manifestPath = join(job, "manifest_v2.json");
+  const old = await readJson(manifestPath);
+  const bundledResources = { required: [{ type: "plugin", id: "AtlasHub" }] };
+  old.ext.bundledResources = bundledResources;
+  await writeFile(manifestPath, JSON.stringify(old, null, 2) + "\n");
+  await assert.rejects(validateJob(job), /不一致/);
+  for (const input of [{ ext: old.ext }, { bundledResources }]) {
+    await writeFile(join(dir, "resource.json"), JSON.stringify(input));
+    assert.match((await prepare()).reason, /未知字段 (ext|bundledResources)/);
+  }
 });
 
 test("批量跳过已发布、在审和其他作者，损坏游戏不影响其余条目", async t => {
