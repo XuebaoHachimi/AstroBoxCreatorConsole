@@ -70,7 +70,6 @@ function payment({ price_cents: price, access_mode: mode }, paidType, warnings) 
 function gameLinks(gameId, links) {
   if (links === undefined) return [
     { icon: "globe", title: "游戏主页", url: `https://atlashub.cn/?game=${gameId}` },
-    { icon: "package", title: "插件安装", url: "https://atlashub.cn/#astrobox" },
     { icon: "chats-circle", title: "AtlasHub用户交流群", url: "https://qm.qq.com/q/GUtwo7B8se" },
   ];
   if (!Array.isArray(links)) throw new Error("links 必须是数组");

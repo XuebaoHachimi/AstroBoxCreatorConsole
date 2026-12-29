@@ -29,7 +29,7 @@ test("官方清单、插件接管、下载行和投稿 CSV 在无登录环境下
   assert.equal(manifest.item.restype, "other");
   assert.equal(manifest.item.paid_type, undefined);
   assert.deepEqual(manifest.item.preview, ["media/01-pro-home.png", "media/02-narrow-home.png", "media/03-disclaimer.png"]);
-  assert.equal(manifest.links.length, 3);
+  assert.deepEqual(manifest.links.map(link => link.title), ["游戏主页", "AtlasHub用户交流群"]);
   assert.deepEqual(manifest.ext, {
     pluginInstall: { plugin: "AtlasHub", data: { game_id: id } },
   });
