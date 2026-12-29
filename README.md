@@ -19,7 +19,7 @@
 
 > 这是面向 AstroBox 创作者与运营团队的一体化控制台，提供从资源发布、加解密与激活，到数据分析和社区互动的完整工作流。
 
-本分支另提供 [AtlasHub 轻量命令行](cli/README.md)。使用 Node.js 25 运行 `./abcc --help`，可离线生成和复核本地投稿资料，无需安装桌面端或编译 Tauri。
+本分支另提供 [AtlasHub 轻量命令行](cli/README.md)。使用 Node.js 25 运行 `./abcc --help`，可离线预审、批量上传和提交审核。远端动作默认预演，无需安装桌面端或编译 Tauri。
 
 ## 技术特性
 1. 基于 Tauri v2 构建的跨平台桌面客户端，支持 Windows、macOS、Linux 与 Android 平台

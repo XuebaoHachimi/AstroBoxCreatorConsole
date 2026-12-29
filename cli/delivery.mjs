@@ -7,6 +7,7 @@ import { githubClient, head, upstream } from "./github.mjs";
 import { publicSnapshot, readSnapshot, validateOwner } from "./sources.mjs";
 import { runBatch } from "./queue.mjs";
 import { fingerprint, releaseBlobs, upload, uploadInfo } from "./upload.mjs";
+import { recoverPending, review } from "./staging.mjs";
 
 async function locked(dir, run) {
   await mkdir(dir, { recursive: true });
@@ -84,9 +85,34 @@ async function deliverOne({ task, api, options, dir, snapshot, expected, perform
   return result;
 }
 
-export async function runDelivery(options, { api = githubClient(options.apply), load = latest, perform = upload } = {}) {
+async function recover(api, dir, owner, row) {
+  const path = join(dir, validateGameId(row.gameId) + ".json");
+  const receipt = await readJson(path).catch(e => { if (e.code !== "ENOENT") throw e; });
+  if (!receipt || receipt.owner !== owner || receipt.gameId !== row.gameId || receipt.itemId !== row.itemId) return;
+  const url = await recoverPending(api, receipt, row.pr);
+  if (!url) return;
+  await saveJson(path, receipt);
+  Object.assign(row, { url, receipt: path });
+}
+
+// Limit remote write attempts, including a write whose response is lost.
+// Merely re-reading a previously completed item should not use up a slot.
+function tracked(api, mark) {
+  const proxy = { ...api };
+  for (const key of ["post", "patch", "put"]) {
+    proxy[key] = (...args) => {
+      mark();
+      return api[key](...args);
+    };
+  }
+  return proxy;
+}
+
+export async function runDelivery(options, { api = githubClient(options.apply), load = latest, client, reviews } = {}) {
   const { command, out, owner, apply, limit } = options;
   validateOwner(owner);
+  if (!["upload", "stage", "submit"].includes(command)) throw new Error("不支持该远端动作");
+  const perform = command === "upload" ? upload : ctx => review({ ...ctx, client, reviews });
   const dir = join(out, "delivery", owner);
   async function run() {
     const { ids, expected, skipped } = await scope(options);
@@ -104,21 +130,28 @@ export async function runDelivery(options, { api = githubClient(options.apply), 
     for (const { gameId, title, itemId, state, reason, warnings, pr } of checked.rows) {
       const row = { gameId, title, itemId, state, reason, warnings, pr };
       report.rows.push(row);
-      if (!tasks.has(gameId)) continue;
-      if (count >= limit) {
-        row.state = "deferred";
-        continue;
-      }
+      let attempted = false;
       try {
-        const result = await deliverOne({ task: tasks.get(gameId), api, options, dir, snapshot, expected, perform, row });
+        if (state === "pending" && apply && command === "submit") await recover(api, dir, owner, row);
+        if (!tasks.has(gameId)) continue;
+        if (count >= limit) {
+          row.state = "deferred";
+          continue;
+        }
+        const scoped = tracked(api, () => {
+          if (!attempted) count++;
+          attempted = true;
+        });
+        const result = await deliverOne({ task: tasks.get(gameId), api: scoped, options, dir, snapshot, expected, perform, row });
         Object.assign(row, result);
-        if (!["unchanged", "reused", "pending", "not_uploaded", "already_staged"].includes(row.state)) count++;
+        if (!apply && ["would_create", "would_upload", "would_configure", "would_stage", "would_submit"].includes(row.state)) count++;
       } catch (error) {
         if (error.code === "ENOSPC") throw error;
         row.state = "blocked";
-        row.reason = error.message;
+        row.reason = (attempted ? "已尝试远端写入，请复核或重试。 " : "") + error.message;
       }
     }
+    report.count = count;
     return report;
   }
   return apply ? locked(dir, run) : run();
@@ -129,7 +162,9 @@ export function printDelivery(report, json) {
   const labels = {
     blocked: "已阻止", pending: "已在审", deferred: "留待下批", unchanged: "上架内容一致",
     would_create: "将建仓上传", would_upload: "将更新仓库", would_reuse: "可复用现有提交",
-    uploaded: "已上传并回读", reused: "已复核现有提交",
+    uploaded: "已上传并回读", reused: "已复核现有提交", would_configure: "将补仓库资料", configured: "已复核仓库资料",
+    not_uploaded: "尚未上传", would_stage: "将暂存提审文件", would_submit: "将创建审核 PR",
+    staged: "已暂存，未提审", already_staged: "已核对暂存分支", submitted: "已提交审核",
   };
   console.log([report.apply ? "执行" : "预演 · 无远端写入", report.owner, report.command,
     report.catalogCommit?.slice(0, 7)].filter(Boolean).join(" · "));
@@ -139,6 +174,8 @@ export function printDelivery(report, json) {
     console.log([labels[row.state] ?? row.state, row.gameId, row.title, row.repository, row.commit,
       row.pr && "#" + row.pr, row.reason].filter(Boolean).join("  "));
     if (row.files) console.log("  共 " + row.files + " 个文件 · " + row.changed + " 个待写或已写");
+    if (row.request) console.log("  " + [row.title, row.path, row.body].join("\n  "));
+    if (row.url) console.log("  " + row.url);
     for (const warning of row.warnings) console.log("  提示 " + warning);
   }
 }

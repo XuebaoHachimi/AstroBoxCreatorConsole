@@ -4,6 +4,8 @@ import { cp, readFile, readdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { runDelivery } from "../../cli/delivery.mjs";
 import { githubClient } from "../../cli/github.mjs";
+import { catalog, protocol } from "../../cli/creator.mjs";
+import { clientInfo } from "../../cli/submission.mjs";
 import { readSnapshot } from "../../cli/sources.mjs";
 import { runBatch } from "../../cli/queue.mjs";
 import { setup, game, id, owner, snapshot, itemId, png } from "./fixture.mjs";
@@ -15,7 +17,9 @@ async function prepare(t) {
   const snap = readSnapshot(snapshot({ catalogCommit: gh.base, pendingScope: "all" }), owner);
   const settings = { ...local.options, owner, ids: [id], command: "upload", apply: true, limit: Infinity };
   const run = (params = {}, deps = {}) => runDelivery({ ...settings, ...params }, {
-    api: gh.api, load: async () => snap, ...deps,
+    api: gh.api, load: async () => snap, reviews: async () => snap.pending,
+    client: async () => ({ version: "0.6.0+atlashub.cli", build_user: owner, git_commit_hash: "a9c721f",
+      build_time: "2026-12-29T19:26:23.558Z" }), ...deps,
   });
   const first = async (...args) => (await run(...args)).rows[0];
   return { ...local, ...gh, snap, run, first, repo: owner + "/astrobox-resource-com-hachimi-atlas-sample" };
@@ -70,6 +74,8 @@ test("批次按上次预审摘要锁定，跳过已经完成的条目，拒绝�
   await runBatch(snap, options);
   const batch = () => run({ ids: [], all: true, limit: 1 });
   assert.deepEqual((await batch()).rows.map(r => r.state), ["uploaded", "deferred"]);
+  const preview = await run({ ids: [], all: true, apply: false, limit: 1 });
+  assert.deepEqual(preview.rows.map(r => r.state), ["would_reuse", "would_create"]);
   assert.deepEqual((await batch()).rows.map(r => r.state), ["reused", "uploaded"]);
   await writeFile(join(dir, "cover.png"), png(12, 8, 8));
   assert.match((await batch()).rows[0].reason, /预审内容不一致/);
@@ -112,4 +118,193 @@ test("在审、仓库分叉、私有仓库和新出现的目录提交均会拦�
   snap.catalogCommit = "f".repeat(40);
   assert.match((await first()).reason, /上游目录/);
   assert.equal(writes.length, count);
+});
+
+test("上传、暂存与提审分离，正式格式和客户端署名均可回读，重复执行无重复 PR", async t => {
+  const { first, fork, refs, pulls, writes, commits, trees, objects, base } = await prepare(t);
+  assert.equal((await first({ command: "submit" })).state, "not_uploaded");
+  assert.equal(writes.length, 0);
+  const uploaded = await first();
+  const count = writes.length;
+  const preview = await first({ command: "submit", apply: false });
+  assert.equal(preview.state, "would_submit", preview.reason);
+  assert.equal(writes.length, count);
+  const stage = await first({ command: "stage" });
+  assert.equal(stage.state, "staged", stage.reason);
+  assert.equal(pulls.length, 0);
+  assert.equal(refs.get(fork + "/main"), base);
+  assert.equal(refs.get(fork + "/" + stage.branch), stage.stageCommit);
+  assert.deepEqual(commits.get(stage.stageCommit).parents, [{ sha: base }]);
+  const files = trees.get(commits.get(stage.stageCommit).tree.sha).filter(f => f.path.startsWith("tmp/"));
+  const dir = "tmp/example/astrobox-resource-com-hachimi-atlas-sample";
+  assert.deepEqual(files.map(f => f.path), [dir + "/resource.csv", dir + "/request.json"]);
+  const entry = catalog.parseSubmissionCsv(objects.get(files[0].sha).toString());
+  assert.equal(entry.repo_commit_hash, uploaded.commit.slice(0, 7));
+  assert.equal(entry.paid_type, "force_paid");
+  assert.equal(entry.restype, "other");
+  const req = protocol.parseSubmissionRequestJson(objects.get(files[1].sha).toString());
+  assert.deepEqual(req, stage.request);
+  assert.deepEqual(req, {
+    schema_version: 1, mode: "create", original_id: null, base_entry_digest: null, base_catalog_commit: base,
+    client: { version: "0.6.0+atlashub.cli", git_commit_hash: "a9c721f", build_user: owner,
+      build_time: "2026-12-29T19:26:23.558Z" },
+  });
+  assert.equal((await first({ command: "stage" })).state, "already_staged");
+  const submit = await first({ command: "submit" });
+  assert.equal(submit.state, "submitted", submit.reason);
+  assert.equal(pulls[0].title, "[ABCC] Add new resource: 样本");
+  assert.equal(pulls[0].head.sha, stage.stageCommit);
+  assert.match(pulls[0].body, /由 AstroBox CreatorConsole（AtlasHub CLI）上传/);
+  const total = writes.length;
+  assert.equal((await first({ command: "submit" })).state, "pending");
+  assert.equal(pulls.length, 1);
+  assert.equal(writes.length, total);
+  assert.equal(JSON.parse(await readFile(submit.receipt, "utf8")).stage.pr, submit.pr);
+});
+
+test("显式更新使用目录中原行的摘要，禁止无改动重复提审或静默改写他人变更", async t => {
+  const { first, dir, snap, writes } = await prepare(t);
+  const created = await first();
+  const preview = await first({ command: "stage", apply: false });
+  const published = catalog.parseSubmissionCsv(preview.csv);
+  snap.entries.push(published);
+  const count = writes.length;
+  assert.equal((await first()).state, "blocked");
+  assert.equal((await first({ edit: true })).state, "unchanged");
+  assert.equal((await first({ edit: true, command: "submit" })).state, "not_uploaded");
+  assert.equal(writes.length, count);
+  await writeFile(join(dir, "resource.json"), JSON.stringify({ description: "更新简介" }));
+  const updated = await first({ edit: true });
+  assert.equal(updated.state, "uploaded", updated.reason);
+  assert.equal(updated.changed, 1);
+  assert.notEqual(updated.commit, created.commit);
+  const edit = await first({ command: "stage", edit: true });
+  assert.equal(edit.title, "[ABCC] Update resource: 样本");
+  assert.equal(edit.request.mode, "edit");
+  assert.equal(edit.request.original_id, itemId);
+  assert.equal(edit.request.base_entry_digest, await protocol.canonicalCatalogEntryDigest(published));
+  published.tags = "另有修改";
+  assert.match((await first({ command: "submit", edit: true })).reason, /原记录已变化/);
+});
+
+test("审核前复查最新冲突和分支内容，不能提交夹带额外文件的 PR", async t => {
+  const { first, pulls, api, refs, fork } = await prepare(t);
+  await first();
+  const stage = await first({ command: "stage" });
+  const conflict = await first({ command: "submit" }, { reviews: async () => [{ number: 46, originalId: itemId }] });
+  assert.match(conflict.reason, /在审冲突 #46/);
+  const read = api.get;
+  api.get = async path => {
+    const data = await read(path);
+    if (path.includes("/compare/")) data.files.push({ filename: "index_v2.csv", status: "modified" });
+    return data;
+  };
+  assert.match((await first({ command: "submit" })).reason, /必须仅新增/);
+  api.get = read;
+  refs.set(fork + "/" + stage.branch, "b".repeat(40));
+  assert.match((await first({ command: "submit" })).reason, /同名提审分支/);
+  assert.equal(pulls.length, 0);
+});
+
+test("暂存和 PR 返回丢失均能重试，已关闭的 PR 不会重新创建", async t => {
+  const { first, api, pulls, writes } = await prepare(t);
+  await first();
+  const post = api.post;
+  api.post = async (path, body) => {
+    const result = await post(path, body);
+    if (path.endsWith("/refs") || path.endsWith("/pulls")) throw new Error("远端已写，连接断开");
+    return result;
+  };
+  assert.match((await first({ command: "stage" })).reason, /连接断开/);
+  const submitted = await first({ command: "submit" });
+  assert.equal(submitted.state, "submitted", submitted.reason);
+  assert.equal(pulls.length, 1);
+  assert.equal(writes.filter(([, path]) => path.endsWith("/git/refs")).length, 1);
+  pulls[0].state = "closed";
+  assert.match((await first({ command: "submit" })).reason, /已.*关闭/);
+  assert.equal(pulls.length, 1);
+});
+
+test("拒绝已更换的上传内容和提审目标，署名来自当前 CreatorConsole 源码", async t => {
+  const { first, repos, refs, fork, repo, pulls } = await prepare(t);
+  const data = await clientInfo(owner);
+  assert.match(data.version, /^\d+\.\d+\.\d+\+atlashub\.cli/);
+  assert.match(data.git_commit_hash, /^[a-f0-9]{7}$/);
+  assert.equal(data.build_user, owner);
+  const uploaded = await first();
+  refs.set(repo + "/main", "d".repeat(40));
+  assert.match((await first({ command: "submit" })).reason, /main 已变化/);
+  refs.set(repo + "/main", uploaded.commit);
+  repos.get(fork).parent.full_name = "Other/repo";
+  assert.match((await first({ command: "submit" })).reason, /Fork/);
+  assert.equal(pulls.length, 0);
+});
+
+test("首款建仓后断线仍占一个批次名额，丢失建仓回执和非 main 默认分支可恢复", async t => {
+  const { api, dir, options, snap, run, refs, repo, writes } = await prepare(t);
+  const other = { ...game, game_id: "hachimi.second" };
+  snap.games.push(other);
+  await cp(dir, join(options.assetsDir, other.game_id), { recursive: true });
+  await runBatch(snap, options);
+  const post = api.post;
+  api.post = async (path, body) => {
+    const result = await post(path, body);
+    if (path === "user/repos") throw new Error("建仓响应丢失");
+    return result;
+  };
+  const params = { ids: [], all: true, limit: 1 };
+  const failed = await run(params);
+  assert.equal(failed.count, 1);
+  assert.deepEqual(failed.rows.map(r => r.state), ["blocked", "deferred"]);
+  assert.match(failed.rows[0].reason, /已尝试远端写入/);
+  assert.equal(writes.length, 1);
+  const get = api.optional;
+  api.optional = async path => {
+    const result = await get(path);
+    if (path === "repos/" + repo) result.default_branch = "default";
+    return result;
+  };
+  refs.set(repo + "/default", refs.get(repo + "/main"));
+  refs.delete(repo + "/main");
+  api.post = post;
+  const retry = await run(params);
+  assert.equal(retry.rows[0].state, "uploaded", retry.rows[0].reason);
+  assert.equal(retry.rows[1].state, "deferred");
+  assert.equal(writes.filter(([, path]) => path === "user/repos").length, 1);
+});
+
+test("上传后只修改无关文件也不能采纳未知 HEAD", async t => {
+  const { first, commits, refs, repo, writes } = await prepare(t);
+  const result = await first();
+  const count = writes.length;
+  const sha = "d".repeat(40);
+  commits.set(sha, { ...commits.get(result.commit), sha, message: "另一个提交" });
+  refs.set(repo + "/main", sha);
+  assert.match((await first()).reason, /未经核对/);
+  assert.equal(writes.length, count);
+});
+
+test("PR 已创建但 GET 失败，下一轮在审检查可核实并补全回执", async t => {
+  const { first, api, snap, pulls, writes } = await prepare(t);
+  const upload = await first();
+  const get = api.get;
+  api.get = async path => {
+    if (path.endsWith("/pulls/100")) throw new Error("回读失败");
+    return get(path);
+  };
+  const params = { command: "submit" };
+  const failed = await first(params);
+  assert.match(failed.reason, /回读失败/);
+  const receipt = async () => JSON.parse(await readFile(upload.receipt, "utf8")).stage;
+  assert.equal((await receipt()).pr, 100);
+  assert.equal((await receipt()).prVerified, false);
+  api.get = get;
+  snap.pending = [{ number: 100, itemId }];
+  const count = writes.length;
+  const retry = await first(params);
+  assert.equal(retry.state, "pending");
+  assert.equal(retry.url, pulls[0].html_url);
+  assert.equal((await receipt()).prVerified, true);
+  assert.equal(writes.length, count);
+  assert.equal(pulls.length, 1);
 });

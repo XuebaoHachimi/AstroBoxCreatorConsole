@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lstat, readFile } from "node:fs/promises";
-import { config, getRepoTopicsForResourceType, install } from "./creator.mjs";
+import { config, getRepoTopicsForResourceType, install, protocol } from "./creator.mjs";
 import { blob, changedBlobs, head, oid, readTree, waitFor, writeCommit } from "./github.mjs";
 
 export function uploadInfo(plan) {
@@ -60,6 +60,11 @@ function conflicts(tree, files) {
   }
 }
 
+function isInitial(data, tree, info) {
+  return data.description === info.description && tree.entries.size === 1 &&
+    tree.entries.get("README.md")?.type === "blob";
+}
+
 async function ensureAbout(api, info, data, warnings) {
   const root = "repos/" + info.repo;
   if (!info.topics.every(topic => data.topics?.includes(topic))) {
@@ -99,6 +104,8 @@ export async function upload(ctx) {
   if (!data && !apply) return { ...summary, state: "would_create", changed: files.length };
   let remote = data;
   if (!remote) {
+    receipt.creating = new Date().toISOString();
+    await save();
     remote = await api.post("user/repos", {
       name: info.name, description: info.description, private: false, auto_init: true,
     });
@@ -108,8 +115,14 @@ export async function upload(ctx) {
   }
   checkRepo(remote, info);
   if (receipt.repoId && receipt.repoId !== remote.id) throw new Error("同名仓库的标识已变化");
-  if (!data && remote.default_branch !== "main") {
+  const starting = receipt.creating && !receipt.start && !receipt.commit;
+  if (starting && remote.created_at && Date.parse(remote.created_at) < Date.parse(receipt.creating) - 60_000) {
+    throw new Error("同名仓库的创建时间与本次任务不符");
+  }
+  if (starting && remote.default_branch !== "main" && !await api.optional(repo + "/git/ref/heads/main")) {
     const initial = await waitFor(() => head(api, info.repo, encodeURIComponent(remote.default_branch)), Boolean);
+    if (!isInitial(remote, await readTree(api, info.repo, initial), info)) throw new Error("仓库初始化内容异常");
+    if (!apply) return { ...summary, state: "would_upload", changed: files.length };
     await api.post(repo + "/git/refs", { ref: "refs/heads/main", sha: initial });
   }
   const parent = await waitFor(() => head(api, info.repo), Boolean);
@@ -119,17 +132,19 @@ export async function upload(ctx) {
   summary.changed = changed.length;
   summary.base = parent;
   const registeredHead = registered && parent.startsWith(registered.repo_commit_hash);
-  const knownHead = receipt.repoId === remote.id && (receipt.commit ?? receipt.start) === parent;
-  const initial = !receipt.commit && !receipt.start && receipt.repoId === remote.id && remote.description === info.description &&
-    [...tree.entries.keys()].every(path => path === "README.md");
-  if (changed.length && !knownHead && !(registered ? registeredHead : initial)) {
+  const knownHead = receipt.repoId === remote.id &&
+    ((receipt.commit ?? receipt.start) === parent || receipt.expected === parent);
+  const initial = starting && isInitial(remote, tree, info);
+  if (!knownHead && !(registered ? registeredHead : initial)) {
     throw new Error("目标仓库含有未经核对的变更，已保留远端内容 " + info.repo);
   }
   if (registeredHead && !changed.length &&
       Object.keys(plan.entry).every(k => k === "repo_commit_hash" || plan.entry[k] === registered[k])) {
     return { ...summary, state: "unchanged", commit: parent };
   }
-  if (!apply) return { ...summary, state: changed.length ? "would_upload" : "would_reuse", commit: changed.length ? undefined : parent };
+  const about = remote.homepage !== info.homepage || !info.topics.every(topic => remote.topics?.includes(topic));
+  if (!apply) return { ...summary, state: changed.length ? "would_upload" : about ? "would_configure" : "would_reuse",
+    commit: changed.length ? undefined : parent };
   receipt.repoId = remote.id;
   receipt.start = parent;
   await save();
@@ -137,13 +152,18 @@ export async function upload(ctx) {
   let commit = parent;
   if (changed.length) {
     commit = await writeCommit(api, info.repo, parent, tree.sha, changed, summary.message);
+    receipt.expected = commit;
+    await save();
     await api.patch(repo + "/git/refs/heads/main", { sha: commit, force: false });
     await waitFor(() => head(api, info.repo), sha => sha === commit);
   }
   const uploaded = { repoId: remote.id, commit };
   await checkUploaded(api, info, files, uploaded);
-  if (receipt.commit !== commit) delete receipt.stage;
-  Object.assign(receipt, uploaded, { verifiedAt: new Date().toISOString() });
+  const baseline = registered ? await protocol.canonicalCatalogEntryDigest(registered) : null;
+  if (receipt.commit !== commit || receipt.baseline !== baseline) delete receipt.stage;
+  delete receipt.creating;
+  delete receipt.expected;
+  Object.assign(receipt, uploaded, { baseline, verifiedAt: new Date().toISOString() });
   await save();
-  return { ...summary, state: changed.length ? "uploaded" : "reused", commit };
+  return { ...summary, state: changed.length ? "uploaded" : about ? "configured" : "reused", commit };
 }

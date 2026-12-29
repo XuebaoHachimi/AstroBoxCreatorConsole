@@ -1,9 +1,5 @@
 import { isTauriRuntime } from "../update/update-checker";
-import {
-    CATALOG_CSV_COLUMNS,
-    normalizeCatalogEntryForCsv,
-    type CatalogEntry,
-} from "./catalog-format";
+import { createRequestWithClient, editRequestWithClient } from "./submission-format";
 export { buildSubmissionCsv, parseSubmissionCsv } from "./catalog-format";
 import type { SubmissionClientInfo, SubmissionRequest } from "./submission-format";
 export * from "./submission-format";
@@ -35,31 +31,10 @@ export async function buildClientInfo(): Promise<SubmissionClientInfo | null> {
     };
 }
 
-export async function canonicalCatalogEntryDigest(
-    entry: CatalogEntry,
-): Promise<string> {
-    const normalized = normalizeCatalogEntryForCsv(entry);
-    const row = CATALOG_CSV_COLUMNS.map((column) => normalized[column]).join(",");
-    const subtle = globalThis.crypto?.subtle;
-    if (!subtle) throw new Error("当前环境不支持 SHA-256，无法生成目录行摘要。");
-    const bytes = new TextEncoder().encode(row);
-    const digest = await subtle.digest("SHA-256", bytes);
-    return Array.from(new Uint8Array(digest))
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join("");
-}
-
 export async function buildCreateSubmissionRequest(
     baseCatalogCommit?: string | null,
 ): Promise<SubmissionRequest> {
-    return {
-        schema_version: 1,
-        mode: "create",
-        original_id: null,
-        base_entry_digest: null,
-        base_catalog_commit: baseCatalogCommit ?? null,
-        client: await buildClientInfo(),
-    };
+    return createRequestWithClient(await buildClientInfo(), baseCatalogCommit);
 }
 
 export async function buildEditSubmissionRequest(params: {
@@ -67,14 +42,7 @@ export async function buildEditSubmissionRequest(params: {
     baseEntryDigest: string;
     baseCatalogCommit: string;
 }): Promise<SubmissionRequest> {
-    return {
-        schema_version: 1,
-        mode: "edit",
-        original_id: params.originalId,
-        base_entry_digest: params.baseEntryDigest,
-        base_catalog_commit: params.baseCatalogCommit,
-        client: await buildClientInfo(),
-    };
+    return editRequestWithClient(await buildClientInfo(), params);
 }
 
 export async function buildDeleteSubmissionRequest(params: {

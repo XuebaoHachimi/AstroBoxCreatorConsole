@@ -19,6 +19,8 @@ const usage = [
   "  ./abcc atlas compare <ID>                对照已上架提交核验清单、目录和图片",
   "  ./abcc atlas status                     读取上次保存的本地队列",
   "  ./abcc atlas upload <ID...> | --all      预演资源仓库上传，不创建审核 PR",
+  "  ./abcc atlas stage <ID...> | --all       预演向个人 Fork 写提审分支，不创建 PR",
+  "  ./abcc atlas submit <ID...> | --all      预演暂存并创建审核 PR，需已有上传回执",
   "  ./abcc validate <任务目录>               离线回读清单和原图",
   "",
   "  --release-dir <目录>   本地发行资料，默认 ../release-upload（相对本仓库）",
@@ -27,7 +29,7 @@ const usage = [
   "  --owner <账号>         GitHub 资源归属，默认 XuebaoHachimi",
   "  --offline              使用上次 sync 的快照，不访问网络",
   "  --all-prs              用 gh 查询所有人的在审 PR，默认仅本人",
-  "  --dry-run              prepare 只检查，上传默认预演",
+  "  --dry-run              prepare 只检查，上传、暂存及提审默认预演",
   "  --apply                执行所选远端动作，未指定时不写入 GitHub",
   "  --edit                 显式更新已上架的本人资源，仅限指定 ID",
   "  --limit <数量>         本批次最多执行的资源数",
@@ -76,7 +78,7 @@ async function main() {
   });
   if (!positionals.length || values.help) return console.log(usage);
   const [group, command, ...ids] = positionals;
-  const delivery = group === "atlas" && ["upload"].includes(command);
+  const delivery = group === "atlas" && ["upload", "stage", "submit"].includes(command);
   if (!delivery && (values.apply || values.edit || values.limit !== undefined)) {
     throw new Error("--apply、--edit 和 --limit 只适用于远端动作");
   }
@@ -112,7 +114,7 @@ async function main() {
       all: !!values.all, apply: !!values.apply, edit: !!values.edit,
     });
     printDelivery(report, values.json);
-    if (report.rows.some(row => row.state === "blocked")) process.exitCode = 2;
+    if (report.rows.some(row => row.state === "blocked" || (row.state === "not_uploaded" && !values.all))) process.exitCode = 2;
     return;
   }
   if (command === "status") {

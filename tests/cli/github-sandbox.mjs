@@ -99,6 +99,13 @@ export function sandbox(owner) {
       refs.set(key, body.sha);
       return { object: { sha: body.sha } };
     }
+    if (route.startsWith("compare/") && method === "GET") {
+      const [before, after] = route.slice(8).split("?")[0].split("...");
+      const base = trees.get(commits.get(before).tree.sha);
+      const tip = trees.get(commits.get(after).tree.sha);
+      const files = tip.filter(f => !base.some(x => x.path === f.path && x.sha === f.sha));
+      return { total_commits: 1, files: files.map(f => ({ filename: f.path, sha: f.sha, status: "added" })) };
+    }
     if (route.startsWith("contents/") && method === "GET") return missing();
     if (route.startsWith("pulls?") && method === "GET") {
       const key = new URLSearchParams(route.split("?")[1]).get("head");

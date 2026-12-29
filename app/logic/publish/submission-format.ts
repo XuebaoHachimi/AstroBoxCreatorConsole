@@ -1,3 +1,8 @@
+import {
+    CATALOG_CSV_COLUMNS,
+    normalizeCatalogEntryForCsv,
+    type CatalogEntry,
+} from "./catalog-format";
 import { STATIC_CONFIG } from "../../config/publish-static";
 
 export type SubmissionMode = "create" | "edit" | "delete";
@@ -188,5 +193,48 @@ function parseSubmissionClientInfo(value: unknown): SubmissionClientInfo | null 
         git_commit_hash: read("git_commit_hash"),
         build_time: read("build_time"),
         build_user: read("build_user"),
+    };
+}
+
+export async function canonicalCatalogEntryDigest(
+    entry: CatalogEntry,
+): Promise<string> {
+    const normalized = normalizeCatalogEntryForCsv(entry);
+    const row = CATALOG_CSV_COLUMNS.map((column) => normalized[column]).join(",");
+    const subtle = globalThis.crypto?.subtle;
+    if (!subtle) throw new Error("当前环境不支持 SHA-256，无法生成目录行摘要。");
+    const bytes = new TextEncoder().encode(row);
+    const digest = await subtle.digest("SHA-256", bytes);
+    return Array.from(new Uint8Array(digest))
+        .map((byte) => byte.toString(16).padStart(2, "0"))
+        .join("");
+}
+
+export function createRequestWithClient(
+    client: SubmissionClientInfo | null,
+    baseCatalogCommit?: string | null,
+): SubmissionRequest {
+    return {
+        schema_version: 1,
+        mode: "create",
+        original_id: null,
+        base_entry_digest: null,
+        base_catalog_commit: baseCatalogCommit ?? null,
+        client,
+    };
+}
+
+export function editRequestWithClient(client: SubmissionClientInfo | null, params: {
+    originalId: string;
+    baseEntryDigest: string;
+    baseCatalogCommit: string;
+}): SubmissionRequest {
+    return {
+        schema_version: 1,
+        mode: "edit",
+        original_id: params.originalId,
+        base_entry_digest: params.baseEntryDigest,
+        base_catalog_commit: params.baseCatalogCommit,
+        client,
     };
 }

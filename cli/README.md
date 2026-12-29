@@ -2,13 +2,44 @@
 
 这个分支基于 CreatorConsole `v0.6.0`。用本机 Node.js 25 直接运行 `./abcc`，也可用 `node cli/abcc.mjs`。无需安装前端依赖或编译 Tauri。全站在审检查可选用已经登录的 GitHub CLI。
 
-**默认只读线上资料。** CLI 不操作桌面端、不读取其登录信息。`ready` 只代表本地检查通过。使用 `atlas upload` 时，只有显式传入 `--apply` 才会创建或修改公开的 GitHub 资源仓库。上传不会创建审核 PR。
+**默认只读线上资料。** CLI 不操作桌面端、不读取其登录信息。`ready` 只代表本地检查通过。远端动作必须显式传入 `--apply` 才会写入 GitHub。只有 `atlas submit --apply` 会创建审核 PR。
 
 ## 资源仓库上传
 
 `./abcc atlas upload hachimi.example` 预演单款上传，`./abcc atlas upload --all --limit 3` 预演最近一次本地预审队列中的三款就绪资源。需要已登录的 `gh`，会核对登录账号、最新目录、全部在审 PR、仓库归属和文件内容。已上架资源只能明确指定 ID 并加 `--edit`。批量执行要求资料摘要与预审时一致。
 
 实际执行时加 `--apply`，上传内容仅为官方清单和引用的媒体。CLI 逐一核对 Git 文件哈希，单次提交，禁止强推。完成后回读仓库并在 `.abcc/delivery/<账号>/` 留存回执。重试会复核并复用相同内容。
+
+## 分批上传和提审
+
+使用能访问本人公开仓库和 AstroBox-Repo Fork 的 GitHub CLI 账号。可先运行 `gh api user --jq .login` 核对用户名。下列命令都只预演，不写入 GitHub。
+
+```sh
+./abcc atlas upload --all --limit 3
+./abcc atlas stage --all --limit 3
+./abcc atlas submit --all --limit 3 --json
+./abcc atlas submit hachimi.brotato --edit --dry-run --json
+```
+
+| 动作 | 加上 `--apply` 后的实际影响 |
+| --- | --- |
+| `atlas upload` | 创建本人公开资源仓库或更新已核实的资源，在 `main` 上传并回读清单和原图，不触碰审核分支 |
+| `atlas stage` | 复核上传回执，在本人的 AstroBox-Repo Fork 新建 `astrobox-submit-<时间戳>` 分支，写两份提审文件，不开 PR。缺少 Fork 时创建官方目录的个人 Fork |
+| `atlas submit` | 复核上传回执，复用或创建上述分支，再向官方目录的 `main` 创建审核 PR，回读 PR 编号和提交。不会自动合并 |
+
+可将 `--all` 换为一个或多个明确的游戏 ID，更新同一资源时每一步都带 `--edit`。只有新增资源可使用 `--all`。批处理按上次预审顺序串行执行。每款第一次尝试远端写入即占用一个 `--limit` 名额，包括响应丢失的情况。已经完成的项目会先复核，复用时不占用新名额。未传 `--limit` 会处理整个指定范围。只想查看计划时省略 `--apply` 或使用 `--dry-run`。
+
+预演不会产生上传回执。未上传的游戏在暂存或提审时显示 `not_uploaded`，不会编造资源提交号。已上架且内容完全相同的游戏可用 `--edit` 预演并查看请求格式，实际上传跳过相同内容。若只是修改付费标记等 CSV 字段，允许在回读原提交后复用媒体。
+
+### 署名与复核
+
+CLI 复用 CreatorConsole 的请求生成器、目录行摘要、CSV 和路径规则。PR 标题沿用 `[ABCC] Add new resource` 或 `[ABCC] Update resource`，正文标注「由 AstroBox CreatorConsole（AtlasHub CLI）上传」。`request.json` 的 `client` 包含原版版本号加 `+atlashub.cli`、当前源码提交的前七位、生成这份 CLI 请求的时间和执行账号。这是来源标识，不提供官方二进制签名，也不覆盖清单内的作者。源码有未提交修改时只供预演，版本会标有 `.dirty`。
+
+暂存分支从核对过的上游提交直接创建，不改动个人目录 Fork 的默认分支。PR 差异必须只有 `tmp/<小写账号>/<仓库>/resource.csv` 和 `request.json`。提审前再次核对原图、资源提交、目录基线、同名路径和在审 ID。上传、暂存和 PR 提交的状态分别保存在本地回执中。PR 的 `prVerified` 为真仅表示已从 GitHub 回读，审核是否通过需另行核实。
+
+网络中断时使用同一命令重试。CLI 会按预期提交和分支查找已完成的动作，不强制推送或重开已关闭的 PR。发现额外文件、陌生提交或资料变更时先核对差异。若进程被强行终止，`delivery.lock` 记录其进程号，移除前先确认原进程已经退出。
+
+付费资源还需单独核对首位绑定作者、免费资源比例或 Creator Pro 权益，以及实际授权方式。这里不会创建商品、修改支付或授权配置，也不保证审核结果。
 
 ## 先跑一遍
 
@@ -39,7 +70,7 @@
 - `--offline` 只用上次 `sync` 的快照和本地文件。`sync` 与 `compare` 必须联网。快照时间和在审检查范围随报告保存。
 - `--all-prs` 使用 `gh api graphql` 读取全站公开在审 PR，用 CreatorConsole 查询和解析逻辑检查资源 ID、编辑或删除前的原 ID、`tmp/<账号>/<仓库>` 路径。省略此项时，只读取指定 GitHub 账号的 PR。离线加此项会要求快照已覆盖全部在审 PR。碰到缺失或无法解析的文件会报错，不把失败当成无冲突。
 - `--media` 仅用于 `sync`。本地匹配失败时，仅为 `hachimi.*` 补取已核对目录地址和 SHA-256 的原始图标和截图。缓存上限 12 MiB，剩余空间低于 128 MiB 时停止新增缓存。不会自动生成头图和声明。
-- `--json` 输出机器可读报告。退出码 `0` 表示执行完成，`1` 表示参数、读写或同步失败，`2` 表示有缺件、校验失败或上架比对差异。`status` 成功读取队列时返回 0。
+- `--json` 输出机器可读报告。退出码 `0` 表示执行完成，`1` 表示参数、读写或同步失败，`2` 表示有缺件、校验失败、远端动作被阻止或上架比对差异。批次中跳过的项目会单独列出。`status` 读取预审队列，远端执行结果以各自的回执为准。
 - `--owner` 默认 `XuebaoHachimi`。`--release-dir` 默认本仓库同级 `release-upload`，`--assets` 默认其下的 `astrobox`。`--out` 默认为仓库内 `.abcc`，请使用专用目录。命令行指定的相对路径按运行时当前目录解析。
 
 ## 放置素材
@@ -93,7 +124,7 @@ release-upload/
 任务按内容保存在 `.abcc/jobs/<游戏 ID>/<摘要>/`。重复执行会复用未变的资料，遇到同名任务被手工改动时会停下并保留旧文件。每次批量准备会替换上次的预审页和队列，之前的任务仍然保留。
 
 - `manifest_v2.json` 由 CreatorConsole 的 `buildManifest` 生成，复用 `validatePublish`、清单结构检查、插件规则和媒体限制。
-- `catalog.draft.csv` 复用官方投稿 CSV 生成及回读函数。`repo_commit_hash` 留空，实际资源提交产生后才能填写。
+- `catalog.draft.csv` 复用官方投稿 CSV 生成及回读函数。`repo_commit_hash` 在本地草稿中留空，暂存时使用经回读的实际资源提交前七位。
 - `plan.json` 保存设备、作者、素材源路径、目标路径、尺寸和哈希。各种报告含本机绝对路径，`.abcc/` 已被 Git 忽略，请勿对外上传。
 
 离线回归可运行 `node --test tests/cli/*.test.mjs`。集成测试使用临时目录与本地样本，不依赖真实账号、网络或项目外的游戏素材。
