@@ -67,10 +67,10 @@ function payment({ price_cents: price, access_mode: mode }, paidType, warnings) 
   return paidType === "free" ? "" : paidType;
 }
 
-function gameLinks(gameId, title, links) {
+function gameLinks(gameId, links) {
   if (links === undefined) return [
-    { icon: "globe", title: `${title} · 游戏主页`, url: `https://atlashub.cn/?game=${gameId}` },
-    { icon: "package", title: "AtlasHub 插件安装", url: "https://atlashub.cn/#astrobox" },
+    { icon: "globe", title: "游戏主页", url: `https://atlashub.cn/?game=${gameId}` },
+    { icon: "package", title: "插件安装", url: "https://atlashub.cn/#astrobox" },
     { icon: "chats-circle", title: "AtlasHub用户交流群", url: "https://qm.qq.com/q/GUtwo7B8se" },
   ];
   if (!Array.isArray(links)) throw new Error("links 必须是数组");
@@ -127,7 +127,7 @@ export function atlasMetadata(game, overrides = {}) {
   return {
     gameId, itemId, itemName, description: summary, tags: labels, paidType,
     authors: [{ name: text(author, "作者账号"), bindABAccount: true }],
-    links: gameLinks(gameId, itemName, overrides.links),
+    links: gameLinks(gameId, overrides.links),
     downloads: devices.map(platformId => ({
       platformId, version, versionCode, updatelogs: content ? [{ version, content }] : [], file: null,
     })),

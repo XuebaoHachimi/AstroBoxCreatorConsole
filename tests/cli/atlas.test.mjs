@@ -29,8 +29,8 @@ test("平台顺序、版本和更新内容与正式清单格式一致", () => {
   assert.deepEqual(result.authors, [{ name: "easejun", bindABAccount: true }]);
   assert.equal(result.paidType, "force_paid");
   assert.deepEqual(result.links, [
-    { icon: "globe", title: game.title + " · 游戏主页", url: "https://atlashub.cn/?game=hachimi.demo_game" },
-    { icon: "package", title: "AtlasHub 插件安装", url: "https://atlashub.cn/#astrobox" },
+    { icon: "globe", title: "游戏主页", url: "https://atlashub.cn/?game=hachimi.demo_game" },
+    { icon: "package", title: "插件安装", url: "https://atlashub.cn/#astrobox" },
     { icon: "chats-circle", title: "AtlasHub用户交流群", url: "https://qm.qq.com/q/GUtwo7B8se" },
   ]);
   assert.deepEqual(result.downloads.map(d => d.platformId),

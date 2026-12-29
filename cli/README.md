@@ -126,7 +126,7 @@ release-upload/
 | `devices` | 只可从目录支持的设备中选择子集。`n66`、`n67`、`o66`、`p67`、`q66` 分别映射至小米手环 9、9 Pro、10 系列普通及 NFC、10 Pro、11 系列普通及 NFC |
 | `mediaDir`、`icon`、`cover`、`disclaimer` | 显式指定素材路径。指定 `mediaDir` 后优先按该目录的 `preview/` 匹配，不再查找历史截图和缓存 |
 
-默认外链依次为游戏主页、AtlasHub 插件安装和 [AtlasHub用户交流群](https://qm.qq.com/q/GUtwo7B8se)。交流群与 AtlasHub 插件的「加入交流群」使用相同的 QQ 群邀请地址，图标为 `chats-circle`。已有自定义链接的游戏继续沿用各自的 `links` 配置。
+默认外链依次为「游戏主页」「插件安装」和「[AtlasHub用户交流群](https://qm.qq.com/q/GUtwo7B8se)」。游戏主页按每款游戏的 ID 跳转。交流群与 AtlasHub 插件的「加入交流群」使用相同的 QQ 群邀请地址，图标为 `chats-circle`。已有自定义链接的游戏继续沿用各自的 `links` 配置。
 
 ## 复核结果
 
