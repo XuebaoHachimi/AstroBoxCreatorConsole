@@ -13,3 +13,6 @@
 *.ts.net.crt
 *.ts.net.key
 /.openchamber
+
+# Local CLI snapshots, plans and absolute media paths
+/.abcc/

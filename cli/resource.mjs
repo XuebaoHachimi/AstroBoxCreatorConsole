@@ -1,0 +1,92 @@
+import { isDeepStrictEqual } from "node:util";
+import { buildManifest, catalog, config, install, limits, schema, validatePublish } from "./creator.mjs";
+import { readArtwork } from "./image.mjs";
+
+export const plugin = "AtlasHub";
+
+export function checkMarket(plugins) {
+  const status = install.checkPluginInstallMarket(plugin, plugins);
+  if (status.state !== "ok") {
+    throw new Error(install.describePluginInstallMarketIssue(plugin, status) || "插件市场未核实");
+  }
+  return status;
+}
+
+function verifyManifest(manifest, gameId, warnings) {
+  const findings = [
+    ...schema.inspectManifestStructure(manifest),
+    ...schema.inspectDownloadsStructure(manifest),
+    ...schema.inspectBundledResourcesStructure(manifest.ext),
+    ...schema.inspectRuntimeConstraints(manifest),
+  ];
+  const errors = [];
+  for (const issue of findings) {
+    (issue.severity === "error" ? errors : warnings).push(issue.path + " " + issue.reason);
+  }
+  const ext = manifest.ext;
+  if (manifest.item.restype !== "other" || ext.pluginInstall?.plugin !== plugin ||
+      ext.pluginInstall.data?.game_id !== gameId || !install.canOmitDownloadPackage(ext) ||
+      !ext.bundledResources?.required?.some(row => row.type === "plugin" && row.id === plugin) ||
+      Object.values(manifest.downloads).some(d => d.file_name || !Number.isSafeInteger(d.versionCode) || d.versionCode < 1)) {
+    errors.push("插件接管、游戏 ID、依赖或无包体设备配置不一致");
+  }
+  if (errors.length) throw new Error(errors.join("；"));
+}
+
+export async function compileResource(metadata, media, owner) {
+  const { gameId, itemId, itemName, paidType, tags, authors, links, description, downloads } = metadata;
+  const warnings = [...metadata.warnings, ...media.warnings];
+  const ext = JSON.parse(install.writePluginInstall("{}", {
+    plugin, fallback: "block", dataText: JSON.stringify({ game_id: gameId }),
+  }));
+  const icon = await readArtwork(media.icon);
+  const cover = media.cover ? await readArtwork(media.cover) : null;
+  const previews = [];
+  let total = 0;
+  for (const ref of media.previews) {
+    const art = await readArtwork(ref);
+    total += art.file.size;
+    const issue = art.imageMeta.animated
+      ? limits.checkAnimatedPreview(art.imageMeta, art.file.size)
+      : limits.checkStaticPreviewSize(art.file.size);
+    if (issue?.level === "warn") warnings.push(art.name + " " + issue.message);
+    if (ref.sha256 === media.cover?.sha256) throw new Error("预览图与封面内容相同 " + ref.name);
+    if (total > limits.PREVIEW_TOTAL_MAX_BYTES) throw new Error(limits.checkPreviewTotalSize(total).message);
+    previews.push(art);
+  }
+  const totalIssue = limits.checkPreviewTotalSize(total);
+  if (totalIssue?.level === "warn") warnings.push(totalIssue.message);
+  const form = {
+    itemId, itemName, description, resourceType: "other", tags, authors, links,
+    icon, cover, previews, usePreviewAsCover: false, coverPreviewId: null,
+    downloads, trialDownloads: [], enableAstroBoxCreatorFeatures: false, ext,
+    bundledResources: [{ type: "plugin", id: plugin, mode: "required" }],
+  };
+  const { issues } = validatePublish(form);
+  const missing = media.missingArtwork ?? [];
+  const errors = issues.filter(issue => cover || !missing.length || issue.field !== "cover")
+    .map(issue => issue.message);
+  if (missing.length || errors.length) throw new Error([...missing, ...errors].join("；"));
+  const result = buildManifest(form);
+  const manifest = JSON.parse(result.manifestJson);
+  verifyManifest(manifest, gameId, warnings);
+  const artwork = [icon, cover, ...previews];
+  const refs = [media.icon, media.cover, ...media.previews];
+  const targets = [result.iconPath, result.coverPath, ...result.previewPaths];
+  if (new Set(targets).size !== refs.length || result.downloadAssets.length || result.trialDownloadAssets.length) {
+    throw new Error("清单与素材数量不符或意外包含下载包");
+  }
+  const files = artwork.map(({ width, height, file }, i) => ({
+    source: refs[i].path, target: targets[i], sha256: refs[i].sha256, bytes: file.size, width, height,
+  }));
+  // The resource commit only exists after upload. Never invent a SHA or a client identity.
+  const entry = catalog.buildSubmissionEntry({
+    itemId, itemName, tags, paidType, restype: form.resourceType,
+    devices: downloads.map(({ platformId }) => ({ id: platformId, vendor: "xiaomi" })),
+    repoInfo: { owner, name: config.buildRepoName(itemId), commitSha: "" },
+    iconPath: result.iconPath, coverPath: result.coverPath,
+  });
+  const csv = catalog.buildSubmissionCsv(entry);
+  if (!isDeepStrictEqual(catalog.parseSubmissionCsv(csv), entry)) throw new Error("目录 CSV 回读不一致");
+  return { manifest, csv, entry, files, warnings };
+}
