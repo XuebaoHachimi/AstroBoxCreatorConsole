@@ -1,4 +1,4 @@
-import { PUBLISH_CONFIG } from "~/config/publish";
+import { STATIC_CONFIG } from "../../config/publish-static";
 import type { ManifestCanopusMeta } from "./canopus-package";
 import type { ResourceType } from "./resource-type";
 import { canOmitDownloadPackage } from "./plugin-install";
@@ -382,9 +382,9 @@ function buildDownloadAssets(
 }
 
 export function buildManifest(input: ManifestBuildInput): ManifestBuildResult {
-    const mediaDir = PUBLISH_CONFIG.mediaDirectory.replace(/\/+$/, "");
-    const downloadsDir = PUBLISH_CONFIG.downloadsDirectory.replace(/\/+$/, "");
-    const trialDownloadsDir = PUBLISH_CONFIG.trialDownloadsDirectory.replace(
+    const mediaDir = STATIC_CONFIG.mediaDirectory.replace(/\/+$/, "");
+    const downloadsDir = STATIC_CONFIG.downloadsDirectory.replace(/\/+$/, "");
+    const trialDownloadsDir = STATIC_CONFIG.trialDownloadsDirectory.replace(
         /\/+$/,
         "",
     );

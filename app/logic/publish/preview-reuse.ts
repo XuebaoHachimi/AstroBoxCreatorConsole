@@ -1,4 +1,4 @@
-import { PUBLISH_CONFIG } from "~/config/publish";
+import { STATIC_CONFIG } from "../../config/publish-static";
 
 /**
  * 预览图与封面比对的素材信息。
@@ -30,7 +30,7 @@ export function mediaReuseKey(item: PreviewReuseMedia): string | null {
   const name = mediaFileName(item);
   const path =
     item.pathOverride?.trim() ||
-    (name ? `${PUBLISH_CONFIG.mediaDirectory.replace(/\/+$/, "")}/${name}` : "");
+    (name ? `${STATIC_CONFIG.mediaDirectory.replace(/\/+$/, "")}/${name}` : "");
   if (item.skipUpload) return path ? `existing:${path}` : null;
   if (!item.file || !name) return null;
   return `${name}|${item.file.size}|${item.file.type}`;

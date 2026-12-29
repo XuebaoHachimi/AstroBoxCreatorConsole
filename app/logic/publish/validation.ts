@@ -26,7 +26,7 @@ import { inspectResourceI18n } from "./resource-i18n";
 import { canOmitDownloadPackage, inspectPluginInstall } from "./plugin-install";
 import { CANOPUS_MODULE_RESTYPE, inspectCanopusManager } from "./canopus-manager";
 import { validateResPackIdFormat } from "./res-pack-id";
-import { validateWatchfaceIdFormat } from "./watchface-id";
+import { validateWatchfaceIdFormat } from "./watchface-id-format";
 export interface ValidationUploadItem {
   id?: string;
   name?: string;

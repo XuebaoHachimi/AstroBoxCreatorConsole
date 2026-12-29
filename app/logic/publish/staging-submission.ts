@@ -1,3 +1,4 @@
+import { OPEN_SUBMISSION_PULLS_QUERY, buildSubmissionBlobQuery } from "./submission-queries";
 import { PUBLISH_CONFIG } from "~/config/publish";
 import { log } from "~/logic/logging";
 import { loadAccountState } from "../account/store";
@@ -18,7 +19,6 @@ import {
     findCatalogEntryById,
     getOrCreateFork,
     getRefSha,
-    normalizeCatalogPaidType,
     type CatalogEntry,
     type CatalogUpdateRequest,
 } from "./catalog";
@@ -42,6 +42,9 @@ import {
     type SubmissionRequest,
 } from "./submission-protocol";
 
+import { buildSubmissionEntry } from "./catalog-format";
+export { buildSubmissionEntry };
+
 function getGithubTokenOrThrow() {
     const token = loadAccountState().github?.token;
     if (!token) throw new Error("未登录 GitHub，无法提交资源请求。");
@@ -52,29 +55,6 @@ function requireGithubLogin() {
     const login = loadAccountState().github?.username?.trim();
     if (!login) throw new Error("GitHub 账号缺少用户名，无法创建提交路径。");
     return login;
-}
-
-export function buildSubmissionEntry(payload: CatalogUpdateRequest): CatalogEntry {
-    const vendors = Array.from(
-        new Set(payload.devices.map((device) => device.vendor).filter(Boolean)),
-    ).join(";");
-    const deviceIds = Array.from(
-        new Set(payload.devices.map((device) => device.id)),
-    ).join(";");
-    return {
-        id: payload.itemId.trim(),
-        name: payload.itemName.trim(),
-        restype: payload.restype,
-        repo_owner: payload.repoInfo.owner,
-        repo_name: payload.repoInfo.name,
-        repo_commit_hash: payload.repoInfo.commitSha.slice(0, 7),
-        icon: payload.iconPath,
-        cover: payload.coverPath,
-        tags: payload.tags.join(";"),
-        device_vendors: vendors,
-        devices: deviceIds,
-        paid_type: normalizeCatalogPaidType(payload.paidType),
-    };
 }
 
 async function listOpenPulls(
@@ -396,21 +376,6 @@ async function githubGraphql<T>(
     return response.data;
 }
 
-const OPEN_SUBMISSION_PULLS_QUERY = `
-query OpenSubmissionPulls($owner: String!, $repo: String!, $cursor: String) {
-  repository(owner: $owner, name: $repo) {
-    pullRequests(states: OPEN, first: 100, after: $cursor) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        number
-        title
-        headRefOid
-        files(first: 100) { nodes { path } }
-      }
-    }
-  }
-}`;
-
 /** 一次 GraphQL 查询拿到所有开放 PR 的提交文件路径。 */
 async function fetchOpenSubmissionPulls(
     token: string,
@@ -452,20 +417,6 @@ async function fetchOpenSubmissionPulls(
         cursor = nextCursor;
     }
     return result;
-}
-
-function buildSubmissionBlobQuery(
-    owner: string,
-    repo: string,
-    items: Array<{ pull: OpenPullWithFiles; path: string }>,
-) {
-    const fields = items
-        .map((item, index) => {
-            const expression = `${item.pull.headRefOid}:${item.path}`;
-            return `    f${index}: object(expression: ${JSON.stringify(expression)}) { ... on Blob { text } }`;
-        })
-        .join("\n");
-    return `query OpenSubmissionBlobs {\n  repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(repo)}) {\n${fields}\n  }\n}`;
 }
 
 /**
