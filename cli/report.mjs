@@ -11,19 +11,22 @@ const escape = value => String(value ?? "").replaceAll("&", "&amp;").replaceAll(
 const file = path => escape(pathToFileURL(path).href);
 const price = { force_paid: "强制付费", paid: "含付费内容", "": "免费" };
 
-function strip(label, paths, degrees = 0) {
+function strip(label, paths, degrees = 0, sizes = []) {
   if (!paths.length) return "";
-  const hint = degrees ? " · AtlasHub 显示时旋转 " + degrees + "°" : "";
+  const hint = degrees ? " · 已" + (degrees < 0 ? "逆时针" : "顺时针") + "旋转 " + Math.abs(degrees) + "°" +
+    (sizes.length ? " · " + sizes.join(" / ") : "") : "";
   return `<h3>${label} · ${paths.length} 张${escape(hint)}</h3><div class="strip">${
     paths.map((path, i) => `<a href="${file(path)}" target="_blank" rel="noopener"><img loading="lazy"
         src="${file(path)}" alt="${label} ${i + 1}"></a>`).join("")
   }</div>`;
 }
 
-function gallery({ cover, images, wide, narrow, rotations }) {
+function gallery({ cover, images, wide, narrow, rotations, derived = [] }) {
+  const sizes = family => [...new Set(derived.filter(d => d.family === family)
+    .map(({ output }) => output.width + "×" + output.height))];
   return strip("头图", cover ? [cover] : []) +
-    strip("Pro 原图", images.slice(0, wide), rotations.wide) +
-    strip("窄屏原图", images.slice(wide, wide + narrow), rotations.narrow) +
+    strip(rotations.wide ? "Pro 投稿图" : "Pro 原图", images.slice(0, wide), rotations.wide, sizes("wide")) +
+    strip(rotations.narrow ? "窄屏投稿图" : "窄屏原图", images.slice(wide, wide + narrow), rotations.narrow, sizes("narrow")) +
     strip("版权声明", images.slice(wide + narrow));
 }
 
@@ -43,7 +46,7 @@ function rowHtml(row) {
   <summary>
     ${media ? `<img class="icon" loading="lazy" alt="" src="${file(media.icon)}">` : '<span class="icon skip">·</span>'}
     <span class="title"><b>${escape(title)}</b><small>${escape(info.join(" · "))}</small></span>
-    <span class="note">${escape(brief ? "缺" + brief : name)}${rotation ? " · 核对方向" : ""}</span>
+    <span class="note">${escape(brief ? "缺" + brief : name)}${rotation ? " · 已旋转" : ""}</span>
     <span class="state">${labels[state]}</span>
   </summary>
   <section>
@@ -96,7 +99,7 @@ a{color:#08664f;text-underline-offset:3px}
 .links{display:grid;gap:6px}
 .strip{display:flex;overflow-x:auto;gap:12px;align-items:center;padding:5px 0 12px}
 .strip a{display:block;flex:none}
-.strip img{display:block;height:236px;max-width:min(520px,72vw);object-fit:contain;border-radius:10px;background:#eef1ef}
+.strip img{display:block;width:auto;height:auto;max-height:236px;max-width:min(520px,72vw)}
 @media(max-width:780px){
   body{padding:26px 12px}
   summary{grid-template-columns:44px minmax(95px,1fr) auto;gap:8px;padding:14px}
@@ -111,7 +114,7 @@ export function renderQueue(report) {
   for (const row of rows) counts[row.state] = (counts[row.state] ?? 0) + 1;
   const angles = rows.filter(r => r.gallery?.rotations.wide || r.gallery?.rotations.narrow).length;
   if (angles) counts.rotation = angles;
-  const names = { ...labels, all: "全部", rotation: "核对方向" };
+  const names = { ...labels, all: "全部", rotation: "已旋转" };
   return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">

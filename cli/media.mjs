@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, readdir } from 'node:fs/promises'
 import { basename, extname, isAbsolute, join } from 'node:path'
+import { normalizeAngle, previewCopies } from './preview-copies.mjs'
 
 const families = { wide: 'wide-336x480', narrow: 'narrow-212x520' }
 const image = /\.(png|jpe?g|webp)$/i
@@ -109,7 +110,7 @@ async function indexImages(dir, index) {
   return disclaimers
 }
 
-export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}, cache, galleryOnly = false, partial = false }) {
+export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}, cache, galleryOnly = false, partial = false, out, persistCopies = false }) {
   const { game_id: id, title, version_name: version, screenshots_by_family: groups } = game
   for (const part of [id, title, version]) {
     if (typeof part !== 'string' || !part.trim() || /[/\\\x00-\x1f]/.test(part) || /^\.{1,2}$/.test(part)) {
@@ -131,12 +132,7 @@ export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}
   const warnings = []
   const rotations = {}
   for (const family of Object.keys(families)) {
-    const degrees = game.screenshot_rotations_by_family?.[family] ?? 0
-    if (!Number.isInteger(degrees) || degrees % 90 !== 0) throw new Error('无法识别截图旋转角度 ' + family)
-    rotations[family] = degrees
-  }
-  if (rotations.wide || rotations.narrow) {
-    warnings.push('AtlasHub 显示角度为 Pro ' + rotations.wide + '°、窄屏 ' + rotations.narrow + '°，原图未旋转，请核对 AstroBox 显示方向。')
+    rotations[family] = normalizeAngle(game.screenshot_rotations_by_family?.[family] ?? 0)
   }
   const allHashes = Object.values(hashes).flat()
   if (new Set(allHashes).size !== allHashes.length) warnings.push('目录存在内容重复的预览图，已保留原顺序，请核对。')
@@ -215,5 +211,6 @@ export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}
   if (icon.sha256 !== iconHash) {
     warnings.push(`使用 AstroBox 专用图标 ${icon.path}，SHA-256 ${icon.sha256} 与线上 ${iconHash} 不同`)
   }
-  return { icon, cover, previews, warnings, missingArtwork, rotations }
+  const derived = galleryOnly ? [] : await previewCopies(previews, hashes, rotations, { out, persist: persistCopies })
+  return { icon, cover, previews, warnings, missingArtwork, rotations, derived }
 }

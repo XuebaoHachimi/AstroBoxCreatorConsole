@@ -52,8 +52,7 @@ async function ensureDirectory(path) {
   if (!(await lstat(path)).isDirectory()) throw new Error("输出路径不是独立目录 " + path);
 }
 
-// The plan is local only. Repository paths refer to original bytes via files[].
-// Validating does not need a network connection, a Tauri session, or copied images.
+// The plan is local only. Rotated previews also retain their AtlasHub origin.
 export async function saveJob(out, metadata, plan, plugins) {
   const record = { format: 1, owner: plan.entry.repo_owner, metadata, files: plan.files, plugins };
   const output = {
@@ -93,9 +92,10 @@ export async function validateJob(dir) {
   validateGameId(metadata.gameId);
   validateGameId(metadata.itemId);
   checkMarket(plugins);
-  const [icon, cover, ...previews] = files.map(({ source: path, sha256, target }) => ({
-    path, sha256, name: target.replace(/^media\//, ""),
+  const [icon, cover, ...previews] = files.map(({ source: path, sha256, target, rotation }) => ({
+    path, sha256, rotation, name: target.replace(/^media\//, ""),
   }));
+  if (icon.rotation || cover.rotation || previews.at(-1).rotation) throw new Error("图标、封面和声明禁止旋转");
   const plan = await compileResource(metadata, { icon, cover, previews, warnings: [] }, validateOwner(owner));
   if (JSON.stringify(plan.files) !== JSON.stringify(files) ||
       json(plan.manifest) !== await readFile(join(dir, "manifest_v2.json"), "utf8") ||

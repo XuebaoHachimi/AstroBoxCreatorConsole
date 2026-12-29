@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, readFile } from "node:fs/promises";
+import { readPlannedBytes } from "./image.mjs";
 import { config, getRepoTopicsForResourceType, install, protocol } from "./creator.mjs";
 import { blob, changedBlobs, head, oid, readTree, waitFor, writeCommit } from "./github.mjs";
 
@@ -23,22 +23,19 @@ export function uploadInfo(plan) {
 export async function releaseBlobs(plan) {
   const files = [blob(config.STATIC_CONFIG.manifestFileName, plan.manifestJson)];
   for (const ref of plan.files) {
-    const stat = await lstat(ref.source);
-    if (!stat.isFile() || stat.size !== ref.bytes || !/^media\/[a-z0-9_-]+\.(?:png|webp|jpe?g)$/i.test(ref.target)) {
+    if (!/^media\/[a-z0-9_-]+\.(?:png|webp|jpe?g)$/i.test(ref.target)) {
       throw new Error("媒体文件或目标路径异常 " + ref.target);
     }
-    const bytes = await readFile(ref.source);
-    if (createHash("sha256").update(bytes).digest("hex") !== ref.sha256) {
-      throw new Error("原图已更改，请重新准备 " + ref.target);
-    }
-    files.push(blob(ref.target, bytes));
+    files.push(blob(ref.target, await readPlannedBytes(ref)));
   }
   if (new Set(files.map(f => f.path)).size !== files.length) throw new Error("资源文件路径重复");
   return files;
 }
 
 export function fingerprint(plan) {
-  const media = plan.files.map(({ target, sha256 }) => [target, sha256]);
+  const media = plan.files.map(({ target, sha256, rotation }) => rotation
+    ? [target, sha256, rotation.original.sha256, rotation.angle, rotation.family, rotation.index]
+    : [target, sha256]);
   return createHash("sha256").update(JSON.stringify([plan.csv, plan.manifestJson, media])).digest("hex");
 }
 

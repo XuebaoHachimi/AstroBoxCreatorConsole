@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readPlannedBytes } from "./image.mjs";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { catalog } from "./creator.mjs";
@@ -97,7 +97,7 @@ export async function comparePublished(plan, entry) {
   const blobs = new Map(tree.tree.filter(b => b.type === "blob").map(b => [b.path, b.sha]));
   const changedFiles = [];
   for (const ref of plan.files) {
-    const data = await readFile(ref.source);
+    const data = await readPlannedBytes(ref);
     const sha = createHash("sha1").update("blob " + data.length + "\0").update(data).digest("hex");
     if (blobs.get(ref.target) !== sha) changedFiles.push(ref.target);
   }

@@ -23,7 +23,7 @@
 
 | 动作 | 加上 `--apply` 后的实际影响 |
 | --- | --- |
-| `atlas upload` | 创建本人公开资源仓库或更新已核实的资源，在 `main` 上传并回读清单和原图，不触碰审核分支 |
+| `atlas upload` | 创建本人公开资源仓库或更新已核实的资源，在 `main` 上传并回读清单和投稿图片，不触碰审核分支 |
 | `atlas stage` | 复核上传回执，在本人的 AstroBox-Repo Fork 新建 `astrobox-submit-<时间戳>` 分支，写两份提审文件，不开 PR。缺少 Fork 时创建官方目录的个人 Fork |
 | `atlas submit` | 复核上传回执，复用或创建上述分支，再向官方目录的 `main` 创建审核 PR，回读 PR 编号和提交。不会自动合并 |
 
@@ -64,7 +64,7 @@ CLI 复用 CreatorConsole 的请求生成器、目录行摘要、CSV 和路径�
 | `atlas prepare --dry-run ID…` | 与 `check` 一样不写文件 |
 | `atlas status` | 查看最后一次保存的本地队列，不主动联网更新 |
 | `atlas compare hachimi.brotato` | 联网比对本人已上架 `other` 资源，按目录记录的提交核对清单字段、CSV 字段和所有引用文件的 Git 对象 ID |
-| `validate <任务目录>` | 离线重读原图、复核哈希、重建并核对清单和 CSV |
+| `validate <任务目录>` | 离线复核原图及投稿副本的哈希与尺寸，重建并核对清单和 CSV |
 
 - `check` 和 `prepare` 可用 `--all` 代替 ID 列表，选择 `hachimi.*`，跳过已上架和在审条目。指定已上架 ID 时只生成对照任务。已上架仅表示 ID 已被收录，显示的版本号始终来自 AtlasHub。
 - `--offline` 只用上次 `sync` 的快照和本地文件。`sync` 与 `compare` 必须联网。快照时间和在审检查范围随报告保存。
@@ -75,7 +75,23 @@ CLI 复用 CreatorConsole 的请求生成器、目录行摘要、CSV 和路径�
 
 ## 放置素材
 
-优先复用已有的发行归档和专用投稿素材。按 AtlasHub 的 `screenshots_by_family` 顺序逐张匹配原始内容，Pro 在前、窄屏在后，每组第一张沿用线上首图，版权声明排最后。保留原图字节，单独标出 AtlasHub 旋转角度和重复截图。请核对显示方向，以及首图是否仍为主页。
+优先复用已有的发行归档和专用投稿素材。按 AtlasHub 的 `screenshots_by_family` 顺序逐张匹配原始内容，Pro 在前、窄屏在后，每组保留线上首页首图，版权声明排最后。
+
+### 横屏截图
+
+CLI 分别读取 `screenshot_rotations_by_family.wide` 和 `.narrow`。未设置或为 0 时直接引用原始字节。−90° 表示逆时针，90° 表示顺时针，180° 表示倒转。只对截图副本按像素换位，不裁剪、缩放、拉伸或加框。头图、图标和版权声明始终按原样使用。
+
+| AtlasHub 源图 | 旋转 90° 后的投稿图 |
+| --- | --- |
+| Pro 336×480 | 480×336 |
+| 窄屏 212×520 | 520×212 |
+| 窄屏 192×490 | 490×192 |
+
+`prepare` 先核对 AtlasHub 源 SHA-256，把有旋转角度的副本放到 `.abcc/astrobox-previews-v1/`。原图和 `media-cache` 保持只读。预审页面的“已旋转”筛选显示实际投稿图、方向及尺寸。即使还缺头图或声明，也可查看这些截图。
+
+`queue.json` 的 `gallery.derived` 分别记录来源和副本的路径、尺寸、字节数及哈希。任务 `plan.json` 的 `files[].source` 指向实际投稿文件，`rotation.original` 追溯到 AtlasHub 原图。预审、上传、比对和重试按原图哈希与角度复用同一副本。更改方向后请重新运行 `prepare`。缺少副本时，`check` 和预演仅在内存中计算。
+
+普通非交错 8 位和 16 位 PNG 由 Node.js 直接处理。遇到需要旋转的 JPEG、WebP、交错或低位深 PNG 时，使用本机 ImageMagick 7 的 `magick` 解码并无损输出 PNG。缺少该工具、遇到动图或非直角时会提示检查，避免误用未旋转的图。
 
 ```text
 release-upload/

@@ -92,7 +92,9 @@ async function runOne(job, snapshot, options) {
     row.tags = metadata.tags;
   } catch (e) { errors.push(e.message); }
   try {
-    media = await resolveMedia(job.game, { ...options, overrides: profile, partial: true });
+    media = await resolveMedia(job.game, {
+      ...options, overrides: profile, partial: true, persistCopies: !dryRun && (command === "prepare" || !!options.apply),
+    });
     row.warnings.push(...media.warnings);
     row.previews = media.previews.length;
     if (media.missingArtwork.length) {
@@ -103,6 +105,7 @@ async function runOne(job, snapshot, options) {
       icon: media.icon.path, cover: media.cover?.path,
       images: media.previews.map(ref => ref.path),
       rotations: media.rotations,
+      derived: media.derived,
       wide: job.game.screenshots_by_family.wide.length,
       narrow: job.game.screenshots_by_family.narrow.length,
     };

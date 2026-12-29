@@ -21,7 +21,7 @@ const usage = [
   "  ./abcc atlas upload <ID...> | --all      预演资源仓库上传，不创建审核 PR",
   "  ./abcc atlas stage <ID...> | --all       预演向个人 Fork 写提审分支，不创建 PR",
   "  ./abcc atlas submit <ID...> | --all      预演暂存并创建审核 PR，需已有上传回执",
-  "  ./abcc validate <任务目录>               离线回读清单和原图",
+  "  ./abcc validate <任务目录>               离线核对清单、原图和投稿副本",
   "",
   "  --release-dir <目录>   本地发行资料，默认 ../release-upload（相对本仓库）",
   "  --assets <目录>        独立投稿素材及配置，默认 <发行资料>/astrobox",
@@ -37,6 +37,7 @@ const usage = [
   "",
   "  --all 仅选 hachimi.*，跳过已上架和在审项。指定已上架 ID 只生成对照资料。",
   "  上传 --all 只取上次 prepare 队列中已就绪、且资料未变的条目。",
+  "  预览图按 AtlasHub 的 Pro 和窄屏方向自动无损旋转，原图保持不变。",
 ].join("\n");
 
 function print(report, json) {
@@ -50,6 +51,10 @@ function print(report, json) {
     console.log([labels[row.state], row.gameId, row.title, "AtlasHub v" + row.version,
       row.commit, row.pr && "#" + row.pr, row.reason].filter(Boolean).join("  "));
     if (row.job) console.log("  " + row.job);
+    if (row.gallery?.derived?.length) {
+      const { wide, narrow } = row.gallery.rotations;
+      console.log("  投稿图旋转 " + row.gallery.derived.length + " 张 · Pro " + wide + "° · 窄屏 " + narrow + "°");
+    }
     if (row.comparison) {
       const { repository, checkedFiles, changedFiles, manifestFields, catalogFields } = row.comparison;
       console.log("  " + repository + " · 核验 " + checkedFiles + " 份媒体");

@@ -4,8 +4,11 @@ import { basename } from "node:path";
 import { crc32 } from "node:zlib";
 import { images, limits } from "./creator.mjs";
 
-// In the GUI the browser supplies naturalWidth/naturalHeight. The CLI only
-// needs the original dimensions, so it never re-encodes the source artwork.
+// Dry runs may need the exact candidate bytes before any copy exists on disk.
+// Symbol keys stay out of plans and JSON output.
+export const inMemory = Symbol("preview");
+
+// In the GUI the browser supplies naturalWidth/naturalHeight.
 function dimensions(bytes, format) {
   const ascii = (i, n) => bytes.toString("ascii", i, i + n);
   const u32 = i => bytes.readUInt32BE(i);
@@ -48,13 +51,14 @@ function dimensions(bytes, format) {
   return [];
 }
 
-export async function readArtwork({ path, name, sha256 }) {
-  const info = await lstat(path);
-  if (!info.isFile() || !info.size || info.size > limits.PREVIEW_TOTAL_MAX_BYTES ||
+export async function readArtwork(ref) {
+  const { path, name, sha256, rotation } = ref;
+  const info = ref[inMemory] ? { size: ref[inMemory].length } : await lstat(path);
+  if ((!ref[inMemory] && !info.isFile()) || !info.size || info.size > limits.PREVIEW_TOTAL_MAX_BYTES ||
       !name || name !== basename(name) || /[\\\0]/.test(name)) {
     throw new Error("图片路径或大小异常 " + path);
   }
-  const bytes = await readFile(path);
+  const bytes = ref[inMemory] ?? await readFile(path);
   if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
     throw new Error("图片已发生变化，请重新准备 " + name);
   }
@@ -66,6 +70,29 @@ export async function readArtwork({ path, name, sha256 }) {
   }
   const [width, height] = dimensions(bytes, format);
   if (!width || !height) throw new Error("无法核实图片尺寸或文件损坏 " + name);
+  if (rotation) {
+    const { angle, original, family, index } = rotation;
+    if (![-90, 90, 180].includes(angle) || !["wide", "narrow"].includes(family) ||
+        !Number.isSafeInteger(index) || index < 0 || !original || original.path === path ||
+        basename(path) !== original.sha256 + "_" + angle + "_" + sha256 + ".png" ||
+        format !== "png" || imageMeta.animated) throw new Error("投稿副本信息异常 " + name);
+    const src = await readArtwork({ path: original.path, sha256: original.sha256, name: basename(original.path) });
+    if (src.width !== original.width || src.height !== original.height || src.file.size !== original.bytes ||
+        width !== (angle === 180 ? src.width : src.height) || height !== (angle === 180 ? src.height : src.width)) {
+      throw new Error("投稿副本与原图尺寸不一致 " + name);
+    }
+  }
   const file = new File([bytes], name, { type: images.formatToMime(format) });
   return { name, id: name, imageMeta, file, width, height };
+}
+
+export async function readPlannedBytes(ref) {
+  const art = await readArtwork({
+    path: ref.source, name: basename(ref.target), sha256: ref.sha256,
+    rotation: ref.rotation, [inMemory]: ref[inMemory],
+  });
+  if (art.file.size !== ref.bytes || art.width !== ref.width || art.height !== ref.height) {
+    throw new Error("计划文件尺寸或大小已变化 " + ref.target);
+  }
+  return Buffer.from(await art.file.arrayBuffer());
 }

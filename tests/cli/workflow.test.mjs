@@ -133,7 +133,7 @@ test("拒绝发布与无范围运行，离线模式不允许同步", async t => 
   assert.equal(cli("atlas", "prepare", id, "--offline", "--all-prs").status, 1);
 });
 
-test("预审页只展示本地原图，保留重复和旋转提醒，转义所有动态文字", async t => {
+test("预审页展示旋转后的副本，保留重复提醒并转义动态文字", async t => {
   const { options, out } = await setup(t);
   const rotated = {
     ...game, screenshot_rotations_by_family: { wide: -90, narrow: 0 },
@@ -148,7 +148,8 @@ test("预审页只展示本地原图，保留重复和旋转提醒，转义所�
   assert.ok(html.includes('data-rotation="1"'));
   assert.equal(html.match(/<img /g).length, 6);
   assert.ok(!/<img [^>]*src="https?:/.test(html));
-  assert.ok(html.indexOf("Pro 原图") < html.indexOf("窄屏原图"));
+  assert.ok(html.includes("Pro 投稿图") && html.includes("已逆时针旋转 90°"));
+  assert.ok(html.indexOf("Pro 投稿图") < html.indexOf("窄屏原图"));
   assert.ok(html.indexOf("窄屏原图") < html.indexOf("版权声明"));
   row.title = row.draft.description = '</b><script>alert("x")</script>';
   const safe = renderQueue(report);

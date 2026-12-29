@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { buildManifest, catalog, config, install, limits, schema, validatePublish } from "./creator.mjs";
-import { readArtwork } from "./image.mjs";
+import { inMemory, readArtwork } from "./image.mjs";
 
 export const plugin = "AtlasHub";
 
@@ -50,7 +50,9 @@ export async function compileResource(metadata, media, owner) {
       ? limits.checkAnimatedPreview(art.imageMeta, art.file.size)
       : limits.checkStaticPreviewSize(art.file.size);
     if (issue?.level === "warn") warnings.push(art.name + " " + issue.message);
-    if (ref.sha256 === media.cover?.sha256) throw new Error("预览图与封面内容相同 " + ref.name);
+    if (media.cover && [ref.sha256, ref.rotation?.original.sha256].includes(media.cover.sha256)) {
+      throw new Error("预览图与封面内容相同 " + ref.name);
+    }
     if (total > limits.PREVIEW_TOTAL_MAX_BYTES) throw new Error(limits.checkPreviewTotalSize(total).message);
     previews.push(art);
   }
@@ -78,6 +80,8 @@ export async function compileResource(metadata, media, owner) {
   }
   const files = artwork.map(({ width, height, file }, i) => ({
     source: refs[i].path, target: targets[i], sha256: refs[i].sha256, bytes: file.size, width, height,
+    ...(refs[i].rotation && { rotation: refs[i].rotation }),
+    ...(refs[i][inMemory] && { [inMemory]: refs[i][inMemory] }),
   }));
   // The resource commit only exists after upload. Never invent a SHA or a client identity.
   const entry = catalog.buildSubmissionEntry({
