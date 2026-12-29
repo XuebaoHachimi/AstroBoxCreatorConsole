@@ -71,7 +71,7 @@ function gameLinks(gameId, title, links) {
   if (links === undefined) return [
     { icon: "globe", title: `${title} · 游戏主页`, url: `https://atlashub.cn/?game=${gameId}` },
     { icon: "package", title: "AtlasHub 插件安装", url: "https://atlashub.cn/#astrobox" },
-    { icon: "book-open", title: "AtlasHub 常见问题", url: "https://atlashub.cn/#faq" },
+    { icon: "chats-circle", title: "AtlasHub用户交流群", url: "https://qm.qq.com/q/GUtwo7B8se" },
   ];
   if (!Array.isArray(links)) throw new Error("links 必须是数组");
   return Array.from(links, link => {

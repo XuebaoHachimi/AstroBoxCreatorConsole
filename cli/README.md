@@ -126,11 +126,13 @@ release-upload/
 | `devices` | 只可从目录支持的设备中选择子集。`n66`、`n67`、`o66`、`p67`、`q66` 分别映射至小米手环 9、9 Pro、10 系列普通及 NFC、10 Pro、11 系列普通及 NFC |
 | `mediaDir`、`icon`、`cover`、`disclaimer` | 显式指定素材路径。指定 `mediaDir` 后优先按该目录的 `preview/` 匹配，不再查找历史截图和缓存 |
 
+默认外链依次为游戏主页、AtlasHub 插件安装和 [AtlasHub用户交流群](https://qm.qq.com/q/GUtwo7B8se)。交流群与 AtlasHub 插件的「加入交流群」使用相同的 QQ 群邀请地址，图标为 `chats-circle`。已有自定义链接的游戏继续沿用各自的 `links` 配置。
+
 ## 复核结果
 
 固定使用 `other`。自定义扩展留空，CreatorConsole 只生成该类型必需的 `ext.pluginInstall`，由 `AtlasHub` 按 `game_id` 接管安装。不要在 `resource.json` 中填写 `ext` 或 `bundledResources`，以免重复列出插件。每个设备的版本号和版本代码取自 `version_name`、`release`。不打包游戏本体。
 
-旧版已准备的批次需要重新运行 `atlas prepare`。对照旧版《土豆兄弟》时，清单的 `ext` 差异来自移除重复的捆绑项。对照不会修改线上资源。
+旧版已准备的批次需要重新运行 `atlas prepare`。对照旧版《土豆兄弟》时，清单差异包括移除重复捆绑项，以及用交流群替换常见问题链接。对照不会修改线上资源。
 
 ```sh
 ./abcc atlas compare hachimi.brotato

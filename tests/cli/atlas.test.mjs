@@ -28,8 +28,10 @@ test("平台顺序、版本和更新内容与正式清单格式一致", () => {
   const result = atlasMetadata(game);
   assert.deepEqual(result.authors, [{ name: "easejun", bindABAccount: true }]);
   assert.equal(result.paidType, "force_paid");
-  assert.deepEqual(result.links.map(l => l.url), [
-    "https://atlashub.cn/?game=hachimi.demo_game", "https://atlashub.cn/#astrobox", "https://atlashub.cn/#faq",
+  assert.deepEqual(result.links, [
+    { icon: "globe", title: game.title + " · 游戏主页", url: "https://atlashub.cn/?game=hachimi.demo_game" },
+    { icon: "package", title: "AtlasHub 插件安装", url: "https://atlashub.cn/#astrobox" },
+    { icon: "chats-circle", title: "AtlasHub用户交流群", url: "https://qm.qq.com/q/GUtwo7B8se" },
   ]);
   assert.deepEqual(result.downloads.map(d => d.platformId),
     ["xmb10", "xmb10nfc", "xmb10p", "xmb11", "xmb11nfc", "xmb9p", "xmb9"]);
