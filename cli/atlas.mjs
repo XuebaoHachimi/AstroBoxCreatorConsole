@@ -34,6 +34,30 @@ export function resourceId(gameId) {
   return "com.hachimi.atlas." + gameId.slice("hachimi.".length);
 }
 
+// Only fill models missing from the current catalog, using a reviewed release
+// record from AtlasHub. Keep both NFC variants on the same version.
+function fallbackDownloads(game, records = []) {
+  if (!Array.isArray(records)) throw new Error("fallbackReleases 必须是数组");
+  const downloads = new Map();
+  for (const row of records) {
+    if (!row || row.game_id !== game.game_id || row.current_release !== game.release ||
+        !Number.isSafeInteger(row.release_no) || row.release_no < 1 || row.release_no >= game.release ||
+        !Number.isFinite(Date.parse(row.published_at)) || Date.parse(row.published_at) > Date.now()) {
+      throw new Error("兼容版本与当前游戏或目录版本不匹配，请复核发行记录");
+    }
+    const compatible = strings(row.compatible_models, "兼容机型");
+    const version = text(row.version_name, "兼容版本号");
+    const content = text(row.changelog, "兼容版本日志").replace(/^\d+[.、]\s*/, "");
+    for (const model of strings(row.models, "使用兼容版本的机型")) {
+      if (!compatible.includes(model) || game.supported_models.includes(model) || downloads.has(model)) {
+        throw new Error("兼容版本机型冲突或不支持 " + model);
+      }
+      downloads.set(model, { version, versionCode: row.release_no, updatelogs: [{ version, content }] });
+    }
+  }
+  return downloads;
+}
+
 function selectDevices(models, devices) {
   const supported = strings(models, "目录 supported_models");
   for (const model of supported) {
@@ -94,7 +118,8 @@ export function atlasMetadata(game, overrides = {}) {
     warnings.push("使用自定义资源 ID，请核对作者、账号绑定和插件安装路由。");
   }
   const paidType = payment(game, overrides.paidType, warnings);
-  const devices = selectDevices(game.supported_models, overrides.devices);
+  const fallback = fallbackDownloads(game, overrides.fallbackReleases);
+  const devices = selectDevices([...game.supported_models, ...fallback.keys()], overrides.devices);
   const version = text(game.version_name, "目录 version_name");
   const versionCode = game.release;
   if (!Number.isSafeInteger(versionCode) || versionCode < 1) throw new Error("目录 release 必须为正整数");
@@ -129,6 +154,7 @@ export function atlasMetadata(game, overrides = {}) {
     links: gameLinks(gameId, overrides.links),
     downloads: devices.map(platformId => ({
       platformId, version, versionCode, updatelogs: content ? [{ version, content }] : [], file: null,
+      ...fallback.get(platforms.find(([id]) => id === platformId)[1]),
     })),
     warnings,
   };

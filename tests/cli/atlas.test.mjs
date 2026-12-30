@@ -90,3 +90,19 @@ test("核心字段缺失或无效时失败", () => {
     { price_cents: undefined }, { price_cents: -1 }, { supported_models: [] },
   ]) assert.throws(() => atlasMetadata({ ...game, ...changes }), /[\u4e00-\u9fff]/);
 });
+
+test("兼容版本只补充旧版支持的缺失机型，标准与 NFC 使用相同记录", () => {
+  const current = { ...game, supported_models: ["p67"] };
+  const prior = { game_id: game.game_id, current_release: 7, release_no: 4, version_name: "1.1.1",
+    models: ["q66"], compatible_models: ["p67", "q66"], published_at: "2025-01-01T00:00:00Z", changelog: "1. 修复存档" };
+  const build = (...rows) => atlasMetadata(current, { fallbackReleases: rows }).downloads;
+  assert.deepEqual(build(prior).map(d => [d.platformId, d.version, d.versionCode]), [
+    ["xmb10p", "1.3.0", 7], ["xmb11", "1.1.1", 4], ["xmb11nfc", "1.1.1", 4],
+  ]);
+  assert.equal(build(prior)[1].updatelogs[0].content, "修复存档");
+  for (const patch of [{ game_id:"hachimi.other" }, { current_release:6 }, { models:["p67"] },
+    { models:["o66"] }, { release_no:7 }, { published_at:null }]) {
+    assert.throws(() => build({ ...prior, ...patch }), /兼容版本/);
+  }
+  assert.throws(() => build(prior, prior), /机型冲突/);
+});

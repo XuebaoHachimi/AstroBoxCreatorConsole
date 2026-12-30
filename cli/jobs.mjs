@@ -16,7 +16,7 @@ export async function readProfile(assetsDir, gameId) {
   });
   if (!profile || typeof profile !== "object" || Array.isArray(profile)) throw new Error("resource.json 需要一个对象");
   const paths = ["mediaDir", "icon", "cover", "disclaimer", "descriptionFile"];
-  const fields = [...paths, "itemId", "description", "tags", "paidType", "author", "links", "devices", "changelog"];
+  const fields = [...paths, "itemId", "description", "tags", "paidType", "author", "links", "devices", "changelog", "fallbackReleases"];
   for (const [key, value] of Object.entries(profile)) {
     if (!fields.includes(key)) throw new Error("resource.json 未知字段 " + key);
     if (paths.includes(key)) {
