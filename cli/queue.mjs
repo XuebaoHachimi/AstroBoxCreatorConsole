@@ -1,7 +1,10 @@
 import { join } from "node:path";
 import { atlasMetadata, resourceId, validateGameId } from "./atlas.mjs";
 import { config, nsfw } from "./creator.mjs";
-import { pendingFor } from "./published.mjs";
+import { updateSources } from "./cache.mjs";
+import { inheritedArt, retainPreviewNames } from "./inherited-media.mjs";
+import { updateMetadata, updateSummary } from "./update.mjs";
+import { pendingFor, publishedResource, versionChanges } from "./published.mjs";
 import { resolveMedia } from "./media.mjs";
 import { readProfile, saveJob, saveJson, saveText } from "./jobs.mjs";
 import { renderQueue } from "./report.mjs";
@@ -34,7 +37,7 @@ async function planBatch(snapshot, options) {
     const job = { game, row };
     queue.push(job);
     try {
-      const profile = await readProfile(options.assetsDir, game.game_id);
+      const profile = await readProfile(options.assetsDir, game.game_id, { inherit: options.edit && !options.useProfile });
       job.profile = profile;
       row.itemId = profile.itemId === undefined ? resourceId(game.game_id) : validateGameId(profile.itemId);
       const repoName = config.buildRepoName(row.itemId);
@@ -78,13 +81,20 @@ async function runOne(job, snapshot, options) {
   if (command === "compare" && !registered) throw new Error("没有同账号已上架的 other 资源可供比对");
   if (row.state === "pending" && command !== "compare") return;
   if (registered && !ids.length) return;
+  if (options.edit && !registered) throw new Error("--edit 要求本人已上架的 other 资源");
+  const persistCopies = !dryRun && (command === "prepare" || !!options.apply);
+  if (options.edit) await options.beforeEdit?.(row.gameId, registered);
+  const published = options.edit
+    ? await publishedResource(options.api, snapshot.owner, registered, { withTree: true }) : undefined;
+  if (published) row.update = versionChanges(job.game, published);
 
   // Even if a profile needs clarification, report missing artwork in the same run.
   const errors = [];
   let metadata, media;
   try {
     const game = offline ? job.game : await completeDescription(job.game);
-    metadata = atlasMetadata(game, profile);
+    metadata = published ? updateMetadata(game, published, row.update, profile, options.useProfile)
+      : atlasMetadata(game, profile);
     if (registered && nsfw.hasNsfwTag(registered.tags.split(";"))) {
       metadata.sourceSignals.push(["线上已有标记", "NSFW"]);
     }
@@ -94,9 +104,14 @@ async function runOne(job, snapshot, options) {
     row.tags = metadata.tags;
   } catch (e) { errors.push(e.message); }
   try {
-    media = await resolveMedia(job.game, {
-      ...options, overrides: profile, partial: true, persistCopies: !dryRun && (command === "prepare" || !!options.apply),
-    });
+    const inherited = published ? await inheritedArt(options.api, published, options, profile, persistCopies) : undefined;
+    const overrides = published && !options.useProfile ? {} : profile;
+    const cache = published ? updateSources(out, options.cache, persistCopies) : options.cache;
+    media = await resolveMedia(job.game, { ...options, cache, overrides, inherited, partial: true, persistCopies });
+    if (published && !media.missingArtwork.length) {
+      const { wide, narrow } = job.game.screenshots_by_family;
+      await retainPreviewNames(published, inherited.screenshots, media, wide.length, narrow.length);
+    }
     row.warnings.push(...media.warnings);
     row.previews = media.previews.length;
     if (media.missingArtwork.length) {
@@ -113,20 +128,31 @@ async function runOne(job, snapshot, options) {
     };
   } catch (e) { errors.push(e.message); }
   if (metadata && command !== "compare") {
+    const active = metadata.downloads.find(d => d.versionCode === job.game.release);
     row.draft = {
       description: metadata.description, author: metadata.authors[0].name,
-      links: metadata.links, changelog: metadata.downloads[0].updatelogs[0]?.content,
+      links: metadata.links, changelog: active?.updatelogs.find(log => log.version === active.version)?.content,
     };
   }
   if (errors.length) throw new Error([...errors, ...(media?.missingArtwork ?? [])].join("；"));
 
   const plan = await compileResource(metadata, media, snapshot.owner, check => { row.contentCheck = check; });
+  if (published) {
+    row.update = await updateSummary(published, row.update, plan, profile, options.useProfile);
+    if (row.draft) row.draft.logs = metadata.downloads.map(d => ({ platform: d.platformId, logs: d.updatelogs }));
+  }
   row.tags = plan.entry.tags.split(";");
   row.fingerprint = fingerprint(plan);
   options.onPlan?.({ row, plan, metadata, registered });
   row.warnings = [...new Set([...row.warnings, ...plan.warnings])];
   if (command === "compare") {
-    row.comparison = await comparePublished(plan, registered);
+    if (published) {
+      const { manifestFields, catalogFields, changedFiles, commit } = row.update;
+      row.comparison = { repository: published.repo, commit, checkedFiles: plan.files.length, manifestFields,
+        catalogFields, changedFiles, matches: !changedFiles.length && !catalogFields.length };
+    } else {
+      row.comparison = await comparePublished(plan, registered);
+    }
     row.state = row.comparison.matches ? "matched" : "different";
   } else {
     row.state = registered ? "reference" : "ready";
@@ -135,9 +161,13 @@ async function runOne(job, snapshot, options) {
 }
 
 export async function runBatch(snapshot, options) {
+  if (options.edit && (options.offline || !options.ids.length || options.all)) {
+    throw new Error("--edit 需要联网并明确指定游戏 ID");
+  }
   const jobs = await planBatch(snapshot, options);
   if (!jobs.length) throw new Error("没有符合范围的游戏");
   const report = {
+    ...(options.edit && { edit: true, catalogCommit: snapshot.catalogCommit }),
     format: 1, owner: snapshot.owner, fetchedAt: snapshot.fetchedAt, offline: !!options.offline,
     market: snapshot.market, pendingScope: snapshot.pendingScope ?? "owner", rows: jobs.map(job => job.row),
   };

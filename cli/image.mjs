@@ -51,6 +51,16 @@ function dimensions(bytes, format) {
   return [];
 }
 
+// Preserve accepted CreatorConsole filenames, including Chinese titles, without
+// permitting path components or characters that would break the catalog CSV.
+export function mediaPath(target) {
+  if (typeof target !== "string" ||
+      !/^media\/[\p{L}\p{N}_-][\p{L}\p{N}\p{M} _()-]*\.(?:png|webp|jpe?g)$/iu.test(target)) {
+    throw new Error("媒体文件或目标路径异常 " + target);
+  }
+  return target;
+}
+
 export async function readArtwork(ref) {
   const { path, name, sha256, rotation } = ref;
   const info = ref[inMemory] ? { size: ref[inMemory].length } : await lstat(path);
@@ -76,7 +86,8 @@ export async function readArtwork(ref) {
         !Number.isSafeInteger(index) || index < 0 || !original || original.path === path ||
         basename(path) !== original.sha256 + "_" + angle + "_" + sha256 + ".png" ||
         format !== "png" || imageMeta.animated) throw new Error("投稿副本信息异常 " + name);
-    const src = await readArtwork({ path: original.path, sha256: original.sha256, name: basename(original.path) });
+    const src = await readArtwork({ path: original.path, sha256: original.sha256, name: basename(original.path),
+      [inMemory]: original[inMemory] });
     if (src.width !== original.width || src.height !== original.height || src.file.size !== original.bytes ||
         width !== (angle === 180 ? src.width : src.height) || height !== (angle === 180 ? src.height : src.width)) {
       throw new Error("投稿副本与原图尺寸不一致 " + name);

@@ -3,6 +3,7 @@ import { lstat, mkdir, readdir, readFile, rename, rm, statfs, writeFile } from "
 import { extname, join } from "node:path";
 import { validateGameId } from "./atlas.mjs";
 import { images, limits } from "./creator.mjs";
+import { inMemory } from "./image.mjs";
 
 const MiB = 1024 * 1024;
 const cacheLimit = 12 * MiB;
@@ -37,25 +38,41 @@ async function downloadImage(url, limit) {
 
 // Called only after all local, SHA-matched candidates are exhausted.
 export async function openCache(out, download = false) {
-  const dir = join(out, "media-cache");
+  return cacheAt(join(out, "media-cache"), download ? "save" : "read");
+}
+
+// Editing from a clean checkout must not require an all-games sync. Keep
+// existing AtlasHub media-cache read-only, even when saving a review job.
+export function updateSources(out, cache, persist) {
+  let fallback;
+  return { async lookup(...args) {
+    const local = await cache?.lookup(...args);
+    if (local) return local;
+    fallback ??= await cacheAt(join(out, "update-sources"), persist ? "save" : "memory");
+    return fallback.lookup(...args);
+  } };
+}
+
+async function cacheAt(dir, mode) {
+  const save = mode === "save";
   const stats = { downloaded: 0, newBytes: 0, reused: 0 };
-  if (download) await mkdir(dir, { recursive: true });
+  if (save) await mkdir(dir, { recursive: true });
   const existing = await lstat(dir).catch(e => { if (e.code !== "ENOENT") throw e; });
-  if (!existing) return undefined;
-  if (!existing.isDirectory()) throw new Error("图库缓存不能是符号链接");
+  if (!existing && mode === "read") return undefined;
+  if (existing && !existing.isDirectory()) throw new Error("图库缓存不能是符号链接");
   let free = cacheLimit;
-  if (download) {
+  if (save) {
     for (const name of await readdir(dir)) free -= (await lstat(join(dir, name))).size;
   }
   async function lookup(game, kind, url, hash, stem) {
     const suffix = checkSource(game, kind, url, hash);
     const path = join(dir, hash + suffix);
     const file = await lstat(path).catch(e => { if (e.code !== "ENOENT") throw e; });
-    if (!file && !download) return;
+    if (!file && mode === "read") return;
     if (file && (!file.isFile() || file.size > limits.PREVIEW_ANIMATED_MAX_BYTES)) {
       throw new Error("缓存文件无效 " + path);
     }
-    if (!file) {
+    if (!file && save) {
       const { bavail, bsize } = await statfs(dir);
       if (bavail * bsize < 128 * MiB) throw new Error("可用空间低于 128 MiB，暂停缓存缺图");
     }
@@ -65,7 +82,7 @@ export async function openCache(out, download = false) {
       throw new Error("原图内容校验失败 " + hash);
     }
     if (file) stats.reused++;
-    else {
+    else if (save) {
       const temp = path + "." + randomUUID() + ".tmp";
       try {
         await writeFile(temp, body, { flag: "wx", mode: 0o600 });
@@ -73,11 +90,13 @@ export async function openCache(out, download = false) {
       } finally {
         await rm(temp, { force: true });
       }
+    }
+    if (!file) {
       free -= body.length;
       stats.downloaded++;
       stats.newBytes += body.length;
     }
-    return { path, sha256: hash, name: stem + suffix };
+    return { path, sha256: hash, name: stem + suffix, ...(!file && !save && { [inMemory]: body }) };
   }
   return { lookup, stats };
 }

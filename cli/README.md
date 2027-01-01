@@ -10,6 +10,24 @@
 
 不会将同名快应用或当前发行不支持的兼容旧版列为更新。在审项目单列，读取失败、路由冲突、发行号倒退和同号不同版本均提示核对。该命令不接受 `--apply`，不会创建仓库或提交 PR。
 
+### 预演资源更新
+
+先查版本，再对要更新的游戏运行下列命令。可以同时指定多个 ID。`prepare` 只保存本地预审页和可离线核对的任务，`upload --dry-run` 对照资源仓库的当前分支，不上传或暂存。
+
+```sh
+./abcc atlas updates
+./abcc atlas prepare hachimi.brotato hachimi.pukey hachimi.badpiggies --edit
+./abcc atlas upload hachimi.brotato hachimi.pukey hachimi.badpiggies --edit --dry-run
+```
+
+- `--edit` 按 AstroBox 目录的已收录提交读取清单和文件树。默认沿用名称、作者、简介、标签、付费类型、链接、机型、专用图标、头图及原声明设置。保留中文文件名。声明按末尾的 `disclaimer` 或 `版权声明` 文件识别，可带序号。原来没有声明的游戏不会自动补图。
+- 只升级当前发行支持的已上架机型。每个机型将 AtlasHub 最新日志放在原有记录之前。版本与内容都相同时仅保留一条。没有新日志时仍保留历史，兼容旧版保留原版本和日志。
+- 截图按 AtlasHub 最新分组和顺序核对原图哈希，按指定方向生成投稿副本。按最终文件内容复用已上架路径。只调顺序时只改清单，换图时仅写有变化的文件。缺图时按需从 AtlasHub 读取该游戏当前发行的原图并核验 SHA-256。检查和纯预演只在内存处理缺图，本地准备分别将上架素材和缺失原图保存到 `published-media/` 和 `update-sources/`，不改写已有原图或 `media-cache/`。
+- `check`、`prepare`、`compare`、`upload`、`stage`、`submit` 都支持 `--edit`，需要联网并明确指定 ID。无法核对目录、资源归属、安装路由、扩展字段或已上架文件时会停止该款。自定义 ID 仍需提供匹配的 `resource.json`。内容复核与图标大小检查继续生效。
+- 更新版本时默认忽略本地首发文案和旧素材覆盖项。要刻意修改上架资料，在每一步同时传 `--edit --use-profile`，先检查 `resource.json` 中的字段及文件。为兼容原有的同版本改简介流程，未升级版本时仍支持直接填写 `description`。引用 `descriptionFile` 需显式启用本地覆盖。
+
+展开 `queue.html` 查看版本、文件、目录差异和各机型的完整日志。`--json` 中的 `update.changedFiles` 对照已收录提交，`update.catalogFields` 不含提交号。上传预演顶层的每行 `changedFiles` 对照资源仓库当前的 `main`，重试时两者可能不同。不会删除仓库中未引用的历史素材。
+
 ## 资源仓库上传
 
 `./abcc atlas upload hachimi.example` 预演单款上传，`./abcc atlas upload --all --limit 3` 预演最近一次本地预审队列中的三款就绪资源。需要已登录的 `gh`，会核对登录账号、最新目录、全部在审 PR、仓库归属和文件内容。已上架资源只能明确指定 ID 并加 `--edit`。批量执行要求资料摘要与预审时一致。
@@ -72,8 +90,8 @@ CLI 复用 CreatorConsole 的请求生成器、目录行摘要、CSV 和路径�
 | `atlas compare hachimi.brotato` | 联网比对本人已上架 `other` 资源，按目录记录的提交核对清单字段、CSV 字段和所有引用文件的 Git 对象 ID |
 | `validate <任务目录>` | 离线复核原图及投稿副本的哈希与尺寸，重建并核对清单和 CSV |
 
-- `check` 和 `prepare` 可用 `--all` 代替 ID 列表，选择 `hachimi.*`，跳过已上架和在审条目。指定已上架 ID 时只生成对照任务。已上架仅表示 ID 已被收录，显示的版本号始终来自 AtlasHub。
-- `--offline` 只用上次 `sync` 的快照和本地文件。`sync` 与 `compare` 必须联网。快照时间和在审检查范围随报告保存。
+- `check` 和 `prepare` 可用 `--all` 代替 ID 列表，选择 `hachimi.*`，跳过已上架和在审条目。未加 `--edit` 时，指定已上架 ID 只生成首发草稿对照任务。已上架仅表示 ID 已被收录，普通列表显示的是 AtlasHub 版本。
+- `--offline` 只用上次 `sync` 的快照和本地文件。`sync`、`updates`、`compare` 和 `--edit` 必须联网。快照时间和在审检查范围随报告保存。
 - `--all-prs` 使用 `gh api graphql` 读取全站公开在审 PR，用 CreatorConsole 查询和解析逻辑检查资源 ID、编辑或删除前的原 ID、`tmp/<账号>/<仓库>` 路径。省略此项时，只读取指定 GitHub 账号的 PR。离线加此项会要求快照已覆盖全部在审 PR。碰到缺失或无法解析的文件会报错，不把失败当成无冲突。
 - `--media` 仅用于 `sync`。本地匹配失败时，仅为 `hachimi.*` 补取已核对目录地址和 SHA-256 的原始图标和截图。缓存上限 12 MiB，剩余空间低于 128 MiB 时停止新增缓存。不会自动生成头图和声明。
 - `--json` 输出机器可读报告。退出码 `0` 表示执行完成，`1` 表示参数、读写或同步失败，`2` 表示有缺件、校验失败、远端动作被阻止或上架比对差异。批次中跳过的项目会单独列出。`status` 读取预审队列，远端执行结果以各自的回执为准。
@@ -148,7 +166,7 @@ release-upload/
 
 固定使用 `other`。自定义扩展留空，未标记敏感内容时 CreatorConsole 只生成该类型必需的 `ext.pluginInstall`，由 `AtlasHub` 按 `game_id` 接管安装。不要在 `resource.json` 中填写 `ext` 或 `bundledResources`，以免重复列出插件。每个设备的版本号和版本代码取自 `version_name`、`release`。不打包游戏本体。
 
-旧版已准备的批次需要重新运行 `atlas prepare`。对照旧版《土豆兄弟》时，清单差异包括移除重复捆绑项，以及用交流群替换常见问题链接。对照不会修改线上资源。
+旧版已准备的批次需要重新运行 `atlas prepare`。单独使用 `compare` 可检查本地投稿草稿，`compare --edit` 则检查继承上架资料后的更新差异。两种对照都不会修改线上资源。
 
 ```sh
 ./abcc atlas compare hachimi.brotato

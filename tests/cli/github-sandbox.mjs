@@ -106,7 +106,27 @@ export function sandbox(owner) {
       const files = tip.filter(f => !base.some(x => x.path === f.path && x.sha === f.sha));
       return { total_commits: 1, files: files.map(f => ({ filename: f.path, sha: f.sha, status: "added" })) };
     }
-    if (route.startsWith("contents/") && method === "GET") return missing();
+    if (route.startsWith("commits/") && method === "GET") {
+      const ref = route.slice("commits/".length).split("?")[0];
+      const found = [...commits.keys()].filter(key => key.startsWith(ref));
+      return found.length === 1 ? commits.get(found[0]) : missing();
+    }
+    if (route.startsWith("git/blobs/") && method === "GET") {
+      const sha = route.slice("git/blobs/".length);
+      const bytes = objects.get(sha);
+      if (!bytes) return missing();
+      return { sha, size: bytes.length, encoding: "base64", content: bytes.toString("base64") };
+    }
+    if (route.startsWith("contents/") && method === "GET") {
+      const [path, search] = route.slice("contents/".length).split("?");
+      const ref = new URLSearchParams(search).get("ref");
+      const found = [...commits.keys()].filter(key => key.startsWith(ref));
+      if (found.length !== 1) return missing();
+      const files = trees.get(commits.get(found[0]).tree.sha);
+      const file = files.find(f => f.path === path);
+      if (!file) return missing();
+      return { path, type: "file", ...handler("GET", "repos/" + repo + "/git/blobs/" + file.sha) };
+    }
     if (route.startsWith("pulls?") && method === "GET") {
       const key = new URLSearchParams(route.split("?")[1]).get("head");
       return pulls.filter(p => p.head.label === key);

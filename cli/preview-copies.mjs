@@ -25,7 +25,7 @@ async function copyIndex(dir, wanted) {
   return items;
 }
 
-async function persistCopy(dir, path, bytes) {
+export async function persistCopy(dir, path, bytes) {
   await mkdir(dir, { recursive: true });
   if (!(await lstat(dir)).isDirectory()) throw new Error("投稿副本目录无效");
   const { bavail, bsize } = await statfs(dir);
@@ -41,7 +41,8 @@ async function persistCopy(dir, path, bytes) {
 }
 
 function describe(ref, art) {
-  return { path: ref.path, sha256: ref.sha256, width: art.width, height: art.height, bytes: art.file.size };
+  return { path: ref.path, sha256: ref.sha256, width: art.width, height: art.height, bytes: art.file.size,
+    ...(ref[inMemory] && { [inMemory]: ref[inMemory] }) };
 }
 
 // Only the first wide + narrow entries are screenshots. The last entry can

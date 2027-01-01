@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readPlannedBytes } from "./image.mjs";
+import { mediaPath, readPlannedBytes } from "./image.mjs";
 import { config, getRepoTopicsForResourceType, install, protocol } from "./creator.mjs";
 import { blob, changedBlobs, head, oid, readTree, waitFor, writeCommit } from "./github.mjs";
 
@@ -23,10 +23,7 @@ export function uploadInfo(plan) {
 export async function releaseBlobs(plan) {
   const files = [blob(config.STATIC_CONFIG.manifestFileName, plan.manifestJson)];
   for (const ref of plan.files) {
-    if (!/^media\/[a-z0-9_-]+\.(?:png|webp|jpe?g)$/i.test(ref.target)) {
-      throw new Error("媒体文件或目标路径异常 " + ref.target);
-    }
-    files.push(blob(ref.target, await readPlannedBytes(ref)));
+    files.push(blob(mediaPath(ref.target), await readPlannedBytes(ref)));
   }
   if (new Set(files.map(f => f.path)).size !== files.length) throw new Error("资源文件路径重复");
   return files;
@@ -127,6 +124,7 @@ export async function upload(ctx) {
   conflicts(tree, files);
   const changed = changedBlobs(tree, files);
   summary.changed = changed.length;
+  summary.changedFiles = changed.map(file => file.path);
   summary.base = parent;
   const registeredHead = registered && parent.startsWith(registered.repo_commit_hash);
   const knownHead = receipt.repoId === remote.id &&

@@ -4,6 +4,7 @@ import { open, mkdir, rm } from "node:fs/promises";
 import { openCache } from "./cache.mjs";
 import { validateGameId } from "./atlas.mjs";
 import { readJson, saveJson } from "./jobs.mjs";
+import { protocol } from "./creator.mjs";
 import { githubClient, head, upstream } from "./github.mjs";
 import { publicSnapshot, readSnapshot, validateOwner } from "./sources.mjs";
 import { runBatch } from "./queue.mjs";
@@ -51,6 +52,12 @@ async function scope(options) {
   return { ids: [...expected.keys()], expected, skipped: queue.rows.length - expected.size };
 }
 
+async function readReceipt(dir, gameId) {
+  return readJson(join(dir, validateGameId(gameId) + ".json")).catch(e => {
+    if (e.code !== "ENOENT") throw e;
+  });
+}
+
 async function deliverOne({ task, api, options, dir, snapshot, expected, perform, row }) {
   const { plan, registered } = task;
   const { command, owner, apply, edit } = options;
@@ -62,7 +69,7 @@ async function deliverOne({ task, api, options, dir, snapshot, expected, perform
   if (registered && !/^[0-9a-f]{7,40}$/.test(registered.repo_commit_hash)) throw new Error("已上架的版本记录无效");
   const mode = registered ? "edit" : "create";
   const path = join(dir, row.gameId + ".json");
-  const previous = await readJson(path).catch(e => { if (e.code !== "ENOENT") throw e; });
+  const previous = await readReceipt(dir, row.gameId);
   const identity = { format: 1, owner, gameId: row.gameId, itemId: plan.entry.id, repo: info.repo };
   if (previous && Object.keys(identity).some(k => previous[k] !== identity[k])) {
     throw new Error("上传回执的账号、资源或仓库与当前资料不符");
@@ -88,7 +95,7 @@ async function deliverOne({ task, api, options, dir, snapshot, expected, perform
 
 async function recover(api, dir, owner, row) {
   const path = join(dir, validateGameId(row.gameId) + ".json");
-  const receipt = await readJson(path).catch(e => { if (e.code !== "ENOENT") throw e; });
+  const receipt = await readReceipt(dir, row.gameId);
   if (!receipt || receipt.owner !== owner || receipt.gameId !== row.gameId || receipt.itemId !== row.itemId) return;
   const url = await recoverPending(api, receipt, row.pr);
   if (!url) return;
@@ -124,12 +131,20 @@ export async function runDelivery(options, { api = githubClient(options.apply), 
     report.catalogCommit = snapshot.catalogCommit;
     const tasks = new Map();
     const checked = await runBatch(snapshot, {
-      ...options, command: "check", ids, offline: false, cache: await openCache(out),
+      ...options, api, command: "check", ids, offline: false, cache: await openCache(out),
+      async beforeEdit(gameId, entry) {
+        if (command === "upload") return;
+        const saved = await readReceipt(dir, gameId);
+        if (saved?.mode === "edit" && saved.commit && !saved.commit.startsWith(entry.repo_commit_hash) &&
+            saved.baseline !== await protocol.canonicalCatalogEntryDigest(entry)) {
+          throw new Error("目录原记录已变化，请重新核对资源后上传");
+        }
+      },
       onPlan: task => tasks.set(task.row.gameId, task),
     });
     let count = 0;
-    for (const { gameId, title, itemId, state, reason, warnings, pr, contentCheck } of checked.rows) {
-      const row = { gameId, title, itemId, state, reason, warnings, pr, contentCheck };
+    for (const { gameId, title, itemId, state, reason, warnings, pr, contentCheck, update } of checked.rows) {
+      const row = { gameId, title, itemId, state, reason, warnings, pr, contentCheck, update };
       report.rows.push(row);
       let attempted = false;
       try {
@@ -175,6 +190,8 @@ export function printDelivery(report, json) {
     console.log([labels[row.state] ?? row.state, row.gameId, row.title, row.repository, row.commit,
       row.pr && "#" + row.pr, row.reason].filter(Boolean).join("  "));
     if (row.contentCheck) console.log("  " + reviewSummary(row.contentCheck) + " · " + row.contentCheck.digest);
+    if (row.update) console.log("  版本 " + row.update.from.join(" / ") + " → " + row.update.to);
+    if (row.changedFiles?.length) console.log("  文件 " + row.changedFiles.join("、"));
     if (row.files) console.log("  共 " + row.files + " 个文件 · " + row.changed + " 个待写或已写");
     if (row.request) console.log("  " + [row.title, row.path, row.body].join("\n  "));
     if (row.url) console.log("  " + row.url);

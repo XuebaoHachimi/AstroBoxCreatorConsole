@@ -110,7 +110,7 @@ async function indexImages(dir, index) {
   return disclaimers
 }
 
-export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}, cache, galleryOnly = false, partial = false, out, persistCopies = false }) {
+export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}, inherited = {}, cache, galleryOnly = false, partial = false, out, persistCopies = false }) {
   const { game_id: id, title, version_name: version, screenshots_by_family: groups } = game
   for (const part of [id, title, version]) {
     if (typeof part !== 'string' || !part.trim() || /[/\\\x00-\x1f]/.test(part) || /^\.{1,2}$/.test(part)) {
@@ -155,7 +155,7 @@ export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}
 
   const errors = []
   const collect = error => { errors.push(error.message) }
-  const dedicated = await firstFile(null, 'icon', iconPath, sources.map(dir => [...dir, 'icon.png'])).catch(collect)
+  const dedicated = inherited.icon ?? await firstFile(null, 'icon', iconPath, sources.map(dir => [...dir, 'icon.png'])).catch(collect)
   const complete = Object.values(hashes).flat().every(hash => index.has(hash))
   const dirs = dedicated && (mediaDir || complete) ? [] : await releaseSources(releaseDir, id, title, version)
   const previews = []
@@ -191,9 +191,10 @@ export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}
   let cover
   const missingArtwork = []
   if (!galleryOnly) {
-    cover = await firstFile(null, 'cover', coverPath, sources.map(dir => [...dir, 'cover.png'])).catch(collect)
+    cover = inherited.cover ?? await firstFile(null, 'cover', coverPath, sources.map(dir => [...dir, 'cover.png'])).catch(collect)
     if (!cover) missingArtwork.push("缺少封面 cover.png")
-    if (disclaimer !== false) {
+    if (inherited.notice) previews.push(inherited.notice)
+    else if (inherited.notice !== false && disclaimer !== false) {
       if (!disclaimer && notices.length > 1) errors.push('存在多张版权声明，请指定 disclaimer')
       const notice = await firstFile(null, 'disclaimer', disclaimer, [
         ...notices, [...local, 'disclaimer.png'], [assetsDir, 'shared', 'disclaimer.png'],
@@ -210,7 +211,7 @@ export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}
   if (!partial || errors.length || !icon) errors.push(...missingArtwork)
   if (!icon) errors.push('图标缺失或与线上 SHA-256 不符 (' + iconHash.slice(0, 12) + '…)')
   if (errors.length) throw new Error(errors.join('；'))
-  if (icon.sha256 !== iconHash) {
+  if (!inherited.icon && icon.sha256 !== iconHash) {
     warnings.push(`使用 AstroBox 专用图标 ${icon.path}，SHA-256 ${icon.sha256} 与线上 ${iconHash} 不同`)
   }
   const derived = galleryOnly ? [] : await previewCopies(previews, hashes, rotations, { out, persist: persistCopies })

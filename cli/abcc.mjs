@@ -35,7 +35,8 @@ const usage = [
   "  --all-prs              用 gh 查询所有人的在审 PR，默认仅本人",
   "  --dry-run              prepare 只检查，上传、暂存及提审默认预演",
   "  --apply                执行所选远端动作，未指定时不写入 GitHub",
-  "  --edit                 显式更新已上架的本人资源，仅限指定 ID",
+  "  --edit                 对指定 ID 继承上架资料，检查、准备或更新本人资源",
+  "  --use-profile          配合 --edit 显式使用本地投稿字段和素材覆盖上架资料",
   "  --limit <数量>         本批次最多执行的资源数",
   "  --json                 返回结构化报告",
   "",
@@ -54,6 +55,7 @@ function print(report, json) {
     count[row.state] = (count[row.state] ?? 0) + 1;
     console.log([labels[row.state], row.gameId, row.title, "AtlasHub v" + row.version,
       row.commit, row.pr && "#" + row.pr, row.reason].filter(Boolean).join("  "));
+    if (row.update) console.log("  版本 " + row.update.from.join(" / ") + " → " + row.update.to);
     if (row.contentCheck) console.log("  " + reviewSummary(row.contentCheck) + " · " + row.contentCheck.digest);
     if (row.job) console.log("  " + row.job);
     if (row.gallery?.derived?.length) {
@@ -83,14 +85,19 @@ async function main() {
     allowPositionals: true,
     options: {
       all: flag, offline: flag, media: flag, "all-prs": flag, "dry-run": flag, json: flag, help: { ...flag, short: "h" },
-      "release-dir": path, assets: path, out: path, owner: path, apply: flag, edit: flag, limit: path,
+      "release-dir": path, assets: path, out: path, owner: path, apply: flag, edit: flag, "use-profile": flag, limit: path,
     },
   });
   if (!positionals.length || values.help) return console.log(usage);
   const [group, command, ...ids] = positionals;
   const delivery = group === "atlas" && ["upload", "stage", "submit"].includes(command);
-  if (!delivery && (values.apply || values.edit || values.limit !== undefined)) {
-    throw new Error("--apply、--edit 和 --limit 只适用于远端动作");
+  if (values["use-profile"] && !values.edit) throw new Error("--use-profile 需要 --edit");
+  if (values.edit && (!delivery && !["check", "prepare", "compare"].includes(command) ||
+      group !== "atlas" || values.offline || values.all || !ids.length)) {
+    throw new Error("--edit 需要联网并明确指定游戏 ID，仅适用于检查、准备、比对和远端动作");
+  }
+  if (!delivery && (values.apply || values.limit !== undefined)) {
+    throw new Error("--apply 和 --limit 只适用于远端动作");
   }
   if (group === "validate" && command && !ids.length) {
     const result = await validateJob(resolve(command));
@@ -116,12 +123,11 @@ async function main() {
   if (delivery) {
     if (values.offline) throw new Error("远端动作需要在线核对账号、目录和在审状态");
     if (values.apply && values["dry-run"]) throw new Error("--apply 与 --dry-run 不能同时使用");
-    if (values.edit && values.all) throw new Error("--edit 只允许明确指定游戏 ID");
     const limit = values.limit === undefined ? Infinity : Number(values.limit);
     if (values.limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new Error("--limit 需要正整数");
     const report = await runDelivery({
       owner, command, ids, out, assetsDir, releaseDir, limit,
-      all: !!values.all, apply: !!values.apply, edit: !!values.edit,
+      all: !!values.all, apply: !!values.apply, edit: !!values.edit, useProfile: !!values["use-profile"],
     });
     printDelivery(report, values.json);
     if (report.rows.some(row => row.state === "blocked" || (row.state === "not_uploaded" && !values.all))) process.exitCode = 2;
@@ -132,16 +138,16 @@ async function main() {
     if (report.owner !== owner) throw new Error("上次队列与当前账号不同");
     return print(report, values.json);
   }
+  const api = command === "updates" || values.edit ? githubClient() : undefined;
+  const raw = values.offline ? await readJson(snapshotFile) :
+    await publicSnapshot(owner, !!api || values["all-prs"], api ? await head(api, upstream) : "main");
+  const snapshot = readSnapshot(raw, owner);
   if (command === "updates") {
-    const api = githubClient();
-    const snapshot = readSnapshot(await publicSnapshot(owner, true, await head(api, upstream)), owner);
     const report = await discoverUpdates(snapshot, api);
     printUpdates(report, values.json);
     if (report.rows.some(row => row.state === "blocked")) process.exitCode = 2;
     return;
   }
-  const raw = values.offline ? await readJson(snapshotFile) : await publicSnapshot(owner, values["all-prs"]);
-  const snapshot = readSnapshot(raw, owner);
   if (values["all-prs"] && snapshot.pendingScope !== "all") throw new Error("当前快照未查询全部在审 PR，请先 atlas sync --all-prs");
   const cache = await openCache(out, !!values.media);
   if (command === "sync") {
@@ -169,7 +175,8 @@ async function main() {
       pendingScope: raw.pendingScope, pending: raw.pending.length }, values.json);
   }
   const report = await runBatch(snapshot, {
-    command, owner, out, releaseDir, assetsDir, ids, cache, offline: values.offline, dryRun: values["dry-run"],
+    command, owner, out, releaseDir, assetsDir, ids, cache, api, edit: values.edit, useProfile: values["use-profile"],
+    offline: values.offline, dryRun: values["dry-run"],
   });
   print(report, values.json);
   if (report.rows.some(row => ["blocked", "different"].includes(row.state))) process.exitCode = 2;

@@ -8,7 +8,7 @@ import { validateOwner } from "./sources.mjs";
 export const readJson = async path => JSON.parse(await readFile(path, "utf8"));
 const json = data => JSON.stringify(data, null, 2) + "\n";
 
-export async function readProfile(assetsDir, gameId) {
+export async function readProfile(assetsDir, gameId, { inherit = false } = {}) {
   const base = join(assetsDir, validateGameId(gameId));
   const profile = await readJson(join(base, "resource.json")).catch(error => {
     if (error.code === "ENOENT") return {};
@@ -27,7 +27,7 @@ export async function readProfile(assetsDir, gameId) {
   }
   if (profile.descriptionFile) {
     if (profile.description !== undefined) throw new Error("简介只能指定 description 或 descriptionFile 其中一个");
-    profile.description = await readFile(profile.descriptionFile, "utf8");
+    if (!inherit) profile.description = await readFile(profile.descriptionFile, "utf8");
   }
   return profile;
 }
