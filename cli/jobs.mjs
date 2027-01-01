@@ -19,6 +19,7 @@ export async function readProfile(assetsDir, gameId) {
   const fields = [...paths, "itemId", "description", "tags", "paidType", "author", "links", "devices", "changelog", "fallbackReleases"];
   for (const [key, value] of Object.entries(profile)) {
     if (!fields.includes(key)) throw new Error("resource.json 未知字段 " + key);
+    if (key === "disclaimer" && value === false) continue;
     if (paths.includes(key)) {
       if (typeof value !== "string" || !value.trim()) throw new Error("请指定有效路径 " + key);
       profile[key] = resolve(base, value);

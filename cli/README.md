@@ -75,7 +75,7 @@ CLI 复用 CreatorConsole 的请求生成器、目录行摘要、CSV 和路径�
 
 ## 放置素材
 
-优先复用已有的发行归档和专用投稿素材。按 AtlasHub 的 `screenshots_by_family` 顺序逐张匹配原始内容，Pro 在前、窄屏在后，每组保留线上首页首图，版权声明排最后。
+优先复用已有的发行归档和专用投稿素材。按 AtlasHub 的 `screenshots_by_family` 顺序逐张匹配原始内容，Pro 在前、窄屏在后，每组保留线上首页首图，如有版权声明，排在最后。
 
 ### 横屏截图
 
@@ -105,7 +105,9 @@ release-upload/
     shared/disclaimer.png
 ```
 
-已有匹配图标和截图时，只需补 `cover.png`、`disclaimer.png`。单款专用图标可以与 AtlasHub 不同，CLI 会提示差异。优先用单款声明，仅在文字适用于所有相关游戏时使用 `shared/disclaimer.png`。包含具体作品名的声明应留在专属目录。
+自研游戏如无需声明，在单款 `resource.json` 中设置 `"disclaimer": false`，将跳过专属、归档和共享声明图。未设置时仍会核对声明图。
+
+默认情况下，已有匹配图标和截图时，只需补 `cover.png`、`disclaimer.png`。单款专用图标可以与 AtlasHub 不同，CLI 会提示差异。优先用单款声明，仅在文字适用于所有相关游戏时使用 `shared/disclaimer.png`。包含具体作品名的声明应留在专属目录。
 
 每款的 `resource.json` 可选。配置文件中的相对路径以它所在的目录为准。下例引用《土豆兄弟》原来的投稿简介和标签。
 

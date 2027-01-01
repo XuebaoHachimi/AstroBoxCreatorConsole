@@ -118,7 +118,7 @@ export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}
     }
   }
   const { mediaDir, icon: iconPath, cover: coverPath, disclaimer } = overrides
-  for (const path of [releaseDir, assetsDir, mediaDir, iconPath, coverPath, disclaimer]) {
+  for (const path of [releaseDir, assetsDir, mediaDir, iconPath, coverPath, disclaimer === false ? undefined : disclaimer]) {
     if (path !== undefined && !isAbsolute(path)) throw new Error(`素材路径须为绝对路径 ${path}`)
   }
 
@@ -188,17 +188,19 @@ export async function resolveMedia(game, { releaseDir, assetsDir, overrides = {}
     }
   }
 
-  let cover, notice
+  let cover
   const missingArtwork = []
   if (!galleryOnly) {
     cover = await firstFile(null, 'cover', coverPath, sources.map(dir => [...dir, 'cover.png'])).catch(collect)
     if (!cover) missingArtwork.push("缺少封面 cover.png")
-    if (!disclaimer && notices.length > 1) errors.push('存在多张版权声明，请指定 disclaimer')
-    notice = await firstFile(null, 'disclaimer', disclaimer, [
-      ...notices, [...local, 'disclaimer.png'], [assetsDir, 'shared', 'disclaimer.png'],
-    ]).catch(collect)
-    if (notice) previews.push({ ...notice, name: `${number()}-${notice.name}` })
-    else missingArtwork.push("缺少版权声明 disclaimer.png")
+    if (disclaimer !== false) {
+      if (!disclaimer && notices.length > 1) errors.push('存在多张版权声明，请指定 disclaimer')
+      const notice = await firstFile(null, 'disclaimer', disclaimer, [
+        ...notices, [...local, 'disclaimer.png'], [assetsDir, 'shared', 'disclaimer.png'],
+      ]).catch(collect)
+      if (notice) previews.push({ ...notice, name: `${number()}-${notice.name}` })
+      else missingArtwork.push("缺少版权声明 disclaimer.png")
+    }
   }
 
   const iconHash = catalogHash(game.icon_url, '图标')

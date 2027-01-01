@@ -51,6 +51,26 @@ test("官方清单、插件接管、下载行和投稿 CSV 在无登录环境下
   assert.equal(await readFile(join(row.job, "manifest_v2.json"), "utf8"), "{}");
 });
 
+test("单款显式关闭声明时跳过已有声明图并以窄屏截图收尾", async t => {
+  const { dir, out, cli } = await setup(t);
+  const config = join(dir, "resource.json");
+  await writeFile(config, JSON.stringify({ disclaimer: false }));
+  assert.match(cli("atlas", "prepare", id, "--offline").rows[0].reason, /至少上传 3 张预览图/);
+  const battle = png(7, 10, 6);
+  await writeFile(join(dir, "media/preview/03-battle.png"), battle);
+  const data = await readJson(join(out, "snapshot.json"));
+  data.games[0].screenshots_by_family.wide.push(cdn("4/screenshots/wide", battle));
+  await writeFile(join(out, "snapshot.json"), JSON.stringify(data));
+  const [row] = cli("atlas", "prepare", id, "--offline").rows;
+  assert.equal(row.state, "ready", row.reason);
+  const manifest = await readJson(join(row.job, "manifest_v2.json"));
+  assert.deepEqual(manifest.item.preview, ["media/01-pro-home.png", "media/02-pro-battle.png", "media/03-narrow-home.png"]);
+  assert.equal(cli("validate", row.job).files, 5);
+  assert.doesNotMatch(await readFile(join(out, "queue.html"), "utf8"), /版权声明|disclaimer/);
+  await writeFile(config, JSON.stringify({ disclaimer: true }));
+  assert.match(cli("atlas", "prepare", id, "--offline").rows[0].reason, /有效路径 disclaimer/);
+});
+
 test("接管安装只声明一次，拒绝手填扩展和旧版重复捆绑清单", async t => {
   const { options, dir } = await setup(t);
   const prepare = async () => (await runBatch(readSnapshot(snapshot(), owner), options)).rows[0];
