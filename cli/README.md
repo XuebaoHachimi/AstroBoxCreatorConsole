@@ -130,9 +130,17 @@ release-upload/
 
 默认外链依次为「游戏主页」和「[AtlasHub用户交流群](https://qm.qq.com/q/GUtwo7B8se)」。游戏主页按每款游戏的 ID 跳转。交流群与 AtlasHub 插件的「加入交流群」使用相同的 QQ 群邀请地址，图标为 `chats-circle`。已有自定义链接的游戏继续沿用各自的 `links` 配置。
 
+## 上传前内容检查
+
+图标按投稿文件的实际字节数检查。CLI 采用保守上限 100,000 字节，超过即阻止上传。CreatorConsole 的压缩目标为 100 KiB。只压缩投稿副本，通过单款 `icon` 指定，不修改原图。
+
+检查覆盖准备、上传、暂存与提交。查看 `queue.html` 或 JSON 中的 `contentCheck`，核对游戏、图标、头图和预览图。程序用关键词筛查标题、标签、简介、目录资料、链接标题和更新日志，提示恐怖惊吓、频闪、血腥、成人内容及自伤等线索。图片使用文件哈希跟踪复核状态，CLI 不做图像语义识别。未命中时提示待看图，命中、旧复核失效或配置错误时阻止写入。
+
+核对后可在单款 `resource.json` 中填写 `"contentReview": {"digest":"本次检查的完整摘要","verdict":"clear"}`。需要标记时使用 `"verdict":"sensitive"` 并填写 1 至 120 字的 `reason`，默认模糊封面，可按审核意见显式设置 `clearCover: true`。仅此时由 CreatorConsole 生成对应的系统标签和 `ext.nsfw.reason`。复核摘要保留在本地。换图、改动投稿文案或版本后需重新核对。标记不能使违规内容获得发布许可。
+
 ## 复核结果
 
-固定使用 `other`。自定义扩展留空，CreatorConsole 只生成该类型必需的 `ext.pluginInstall`，由 `AtlasHub` 按 `game_id` 接管安装。不要在 `resource.json` 中填写 `ext` 或 `bundledResources`，以免重复列出插件。每个设备的版本号和版本代码取自 `version_name`、`release`。不打包游戏本体。
+固定使用 `other`。自定义扩展留空，未标记敏感内容时 CreatorConsole 只生成该类型必需的 `ext.pluginInstall`，由 `AtlasHub` 按 `game_id` 接管安装。不要在 `resource.json` 中填写 `ext` 或 `bundledResources`，以免重复列出插件。每个设备的版本号和版本代码取自 `version_name`、`release`。不打包游戏本体。
 
 旧版已准备的批次需要重新运行 `atlas prepare`。对照旧版《土豆兄弟》时，清单差异包括移除重复捆绑项，以及用交流群替换常见问题链接。对照不会修改线上资源。
 

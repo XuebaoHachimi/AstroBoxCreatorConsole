@@ -310,3 +310,66 @@ test("PR 已创建但 GET 失败，下一轮在审检查可核实并补全回执
   assert.equal(writes.length, count);
   assert.equal(pulls.length, 1);
 });
+
+test("NSFW 风险按目录和投稿文案筛查，未确认或换图后禁止远端写入", async t => {
+  const { first, dir, writes, snap } = await prepare(t);
+  const path = join(dir, "resource.json");
+  snap.games = [{ ...snap.games[0], description: "含恐怖玩偶、闪烁和突然惊吓" }];
+  const profile = { description: "在办公室坚持五夜" };
+  await writeFile(path, JSON.stringify(profile));
+  for (const command of ["upload", "stage", "submit"]) {
+    const row = await first({ command });
+    assert.equal(row.state, "blocked");
+    assert.match(row.reason, /目录简介含「恐怖」/);
+    assert.equal(row.contentCheck.status, "needs_review");
+    assert.equal(row.contentCheck.hits.length, 2);
+  }
+  const { contentCheck } = await first({ apply: false });
+  const review = { digest: contentCheck.digest, verdict: "clear" };
+  await writeFile(path, JSON.stringify({ ...profile, contentReview: review }));
+  assert.equal((await first({ apply: false })).state, "would_create");
+  await writeFile(join(dir, "cover.png"), png(12, 8, 17));
+  const stale = await first();
+  assert.equal(stale.state, "blocked");
+  assert.equal(stale.contentCheck.status, "stale");
+  assert.equal(writes.length, 0);
+});
+
+test("敏感内容确认后沿用官方标记和说明，插件路由不变，复核记录留在本机", async t => {
+  const { dir, cli } = await prepare(t);
+  const config = join(dir, "resource.json");
+  const profile = { changelog: "含血腥画面" };
+  await writeFile(config, JSON.stringify(profile));
+  const prepareGame = () => cli("atlas", "prepare", id, "--offline").rows[0];
+  const { digest } = prepareGame().contentCheck;
+  const review = { digest, verdict: "sensitive", reason: "含血腥画面", clearCover: true };
+  await writeFile(config, JSON.stringify({ ...profile, contentReview: review }));
+  const row = prepareGame();
+  assert.equal(row.state, "ready", row.reason);
+  assert.equal(row.contentCheck.status, "sensitive");
+  assert.equal(cli("validate", row.job).files, 5);
+  const manifest = JSON.parse(await readFile(join(row.job, "manifest_v2.json"), "utf8"));
+  assert.deepEqual(manifest.ext, { pluginInstall: { plugin: "AtlasHub", data: { game_id: id } },
+    nsfw: { reason: review.reason } });
+  assert.ok(!JSON.stringify(manifest).includes(digest));
+  assert.match(await readFile(join(row.job, "catalog.draft.csv"), "utf8"), /<__NSFW__>;<__NSFW_NO_BLUR__>/);
+  await writeFile(config, JSON.stringify({ ...profile, contentReview: { ...review, reason: "惊".repeat(121) } }));
+  assert.equal(prepareGame().state, "blocked");
+});
+
+test("图标以实际投稿字节为准，100000 字节可过，超出即阻止上传", async t => {
+  const { first, dir, writes, cli } = await prepare(t);
+  const path = join(dir, "icon.png");
+  const data = await readFile(path);
+  const sized = n => Buffer.concat([data, Buffer.alloc(n - data.length)]);
+  await writeFile(path, sized(100000));
+  const valid = await first({ apply: false });
+  assert.equal(valid.state, "would_create", valid.reason);
+  assert.equal(valid.contentCheck.iconBytes, 100000);
+  await writeFile(path, sized(100001));
+  const blocked = await first();
+  assert.equal(blocked.state, "blocked");
+  assert.match(blocked.reason, /图标 100001 字节/);
+  assert.equal(cli("atlas", "prepare", id, "--offline").rows[0].state, "blocked");
+  assert.equal(writes.length, 0);
+});

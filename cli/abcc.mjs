@@ -7,6 +7,7 @@ import { resolveMedia } from "./media.mjs";
 import { publicSnapshot, readSnapshot, completeDescription, validateOwner } from "./sources.mjs";
 import { runBatch, selectGames } from "./queue.mjs";
 import { labels } from "./report.mjs";
+import { reviewSummary } from "./content-check.mjs";
 import { printDelivery, runDelivery } from "./delivery.mjs";
 
 const usage = [
@@ -50,6 +51,7 @@ function print(report, json) {
     count[row.state] = (count[row.state] ?? 0) + 1;
     console.log([labels[row.state], row.gameId, row.title, "AtlasHub v" + row.version,
       row.commit, row.pr && "#" + row.pr, row.reason].filter(Boolean).join("  "));
+    if (row.contentCheck) console.log("  " + reviewSummary(row.contentCheck) + " · " + row.contentCheck.digest);
     if (row.job) console.log("  " + row.job);
     if (row.gallery?.derived?.length) {
       const { wide, narrow } = row.gallery.rotations;

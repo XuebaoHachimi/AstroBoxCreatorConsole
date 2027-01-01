@@ -1,3 +1,4 @@
+import { reviewSummary } from "./content-check.mjs";
 import { join } from "node:path";
 import { open, mkdir, rm } from "node:fs/promises";
 import { openCache } from "./cache.mjs";
@@ -127,8 +128,8 @@ export async function runDelivery(options, { api = githubClient(options.apply), 
       onPlan: task => tasks.set(task.row.gameId, task),
     });
     let count = 0;
-    for (const { gameId, title, itemId, state, reason, warnings, pr } of checked.rows) {
-      const row = { gameId, title, itemId, state, reason, warnings, pr };
+    for (const { gameId, title, itemId, state, reason, warnings, pr, contentCheck } of checked.rows) {
+      const row = { gameId, title, itemId, state, reason, warnings, pr, contentCheck };
       report.rows.push(row);
       let attempted = false;
       try {
@@ -173,6 +174,7 @@ export function printDelivery(report, json) {
   for (const row of report.rows) {
     console.log([labels[row.state] ?? row.state, row.gameId, row.title, row.repository, row.commit,
       row.pr && "#" + row.pr, row.reason].filter(Boolean).join("  "));
+    if (row.contentCheck) console.log("  " + reviewSummary(row.contentCheck) + " · " + row.contentCheck.digest);
     if (row.files) console.log("  共 " + row.files + " 个文件 · " + row.changed + " 个待写或已写");
     if (row.request) console.log("  " + [row.title, row.path, row.body].join("\n  "));
     if (row.url) console.log("  " + row.url);

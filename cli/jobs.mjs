@@ -16,7 +16,7 @@ export async function readProfile(assetsDir, gameId) {
   });
   if (!profile || typeof profile !== "object" || Array.isArray(profile)) throw new Error("resource.json 需要一个对象");
   const paths = ["mediaDir", "icon", "cover", "disclaimer", "descriptionFile"];
-  const fields = [...paths, "itemId", "description", "tags", "paidType", "author", "links", "devices", "changelog", "fallbackReleases"];
+  const fields = [...paths, "contentReview", "itemId", "description", "tags", "paidType", "author", "links", "devices", "changelog", "fallbackReleases"];
   for (const [key, value] of Object.entries(profile)) {
     if (!fields.includes(key)) throw new Error("resource.json 未知字段 " + key);
     if (key === "disclaimer" && value === false) continue;
@@ -96,7 +96,7 @@ export async function validateJob(dir) {
   const [icon, cover, ...previews] = files.map(({ source: path, sha256, target, rotation }) => ({
     path, sha256, rotation, name: target.replace(/^media\//, ""),
   }));
-  if (icon.rotation || cover.rotation || previews.at(-1).rotation) throw new Error("图标、封面和声明禁止旋转");
+  if (icon.rotation || cover.rotation || previews.some(ref => ref.rotation && /-disclaimer\./i.test(ref.name))) throw new Error("图标、封面和声明禁止旋转");
   const plan = await compileResource(metadata, { icon, cover, previews, warnings: [] }, validateOwner(owner));
   if (JSON.stringify(plan.files) !== JSON.stringify(files) ||
       json(plan.manifest) !== await readFile(join(dir, "manifest_v2.json"), "utf8") ||

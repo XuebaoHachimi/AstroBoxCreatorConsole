@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
-import { buildManifest, catalog, config, install, limits, schema, validatePublish } from "./creator.mjs";
+import { buildManifest, catalog, config, install, limits, nsfw, schema, validatePublish } from "./creator.mjs";
+import { inspectContent, checkReview } from "./content-check.mjs";
 import { inMemory, readArtwork } from "./image.mjs";
 
 export const plugin = "AtlasHub";
@@ -12,7 +13,7 @@ export function checkMarket(plugins) {
   return status;
 }
 
-function verifyManifest(manifest, gameId, warnings) {
+function verifyManifest(manifest, gameId, warnings, reason) {
   const findings = [
     ...schema.inspectManifestStructure(manifest),
     ...schema.inspectDownloadsStructure(manifest),
@@ -25,6 +26,7 @@ function verifyManifest(manifest, gameId, warnings) {
   }
   const ext = manifest.ext;
   const expected = { pluginInstall: { plugin, data: { game_id: gameId } } };
+  if (reason) expected.nsfw = { reason };
   if (manifest.item.restype !== "other" || !isDeepStrictEqual(ext, expected) ||
       !install.canOmitDownloadPackage(ext) ||
       Object.values(manifest.downloads).some(d => d.file_name || !Number.isSafeInteger(d.versionCode) || d.versionCode < 1)) {
@@ -33,15 +35,25 @@ function verifyManifest(manifest, gameId, warnings) {
   if (errors.length) throw new Error(errors.join("；"));
 }
 
-export async function compileResource(metadata, media, owner) {
-  const { gameId, itemId, itemName, paidType, tags, authors, links, description, downloads } = metadata;
+export async function compileResource(metadata, media, owner, onInspection) {
+  const { gameId, itemId, itemName, paidType, tags: labels, authors, links, description, downloads } = metadata;
   const warnings = [...metadata.warnings, ...media.warnings];
-  // Start with an empty custom field. The other resource type needs only the
-  // CreatorConsole install handler. Bundling the same plugin lists it twice.
-  const ext = JSON.parse(install.writePluginInstall("", {
+  // Only the install handler and an explicitly reviewed NSFW reason may enter ext.
+  let ext = JSON.parse(install.writePluginInstall("", {
     plugin, fallback: "block", dataText: JSON.stringify({ game_id: gameId }),
   }));
   const icon = await readArtwork(media.icon);
+  const check = inspectContent(metadata, media, icon.file.size);
+  onInspection?.(check);
+  checkReview(check);
+  if (nsfw.hasNsfwTag(labels)) throw new Error("请使用 contentReview 复核 NSFW，不能直接写入系统标记");
+  let tags = labels;
+  let reason;
+  if (check.status === "sensitive") {
+    reason = metadata.contentReview.reason.trim();
+    tags = nsfw.setNsfwTag(labels, true, metadata.contentReview.clearCover === true);
+    ext = JSON.parse(nsfw.writeNsfwReason(JSON.stringify(ext), reason));
+  }
   const cover = media.cover ? await readArtwork(media.cover) : null;
   const previews = [];
   let total = 0;
@@ -72,7 +84,7 @@ export async function compileResource(metadata, media, owner) {
   if (missing.length || errors.length) throw new Error([...missing, ...errors].join("；"));
   const result = buildManifest(form);
   const manifest = JSON.parse(result.manifestJson);
-  verifyManifest(manifest, gameId, warnings);
+  verifyManifest(manifest, gameId, warnings, reason);
   const artwork = [icon, cover, ...previews];
   const refs = [media.icon, media.cover, ...media.previews];
   const targets = [result.iconPath, result.coverPath, ...result.previewPaths];
@@ -91,6 +103,8 @@ export async function compileResource(metadata, media, owner) {
     repoInfo: { owner, name: config.buildRepoName(itemId), commitSha: "" },
     iconPath: result.iconPath, coverPath: result.coverPath,
   });
+  const inspection = nsfw.inspectNsfw(entry.tags.split(";"), manifest.ext);
+  if (inspection.problems.length || inspection.tagged !== !!reason) throw new Error("NSFW 标记与原因不一致");
   const csv = catalog.buildSubmissionCsv(entry);
   if (!isDeepStrictEqual(catalog.parseSubmissionCsv(csv), entry)) throw new Error("目录 CSV 回读不一致");
   return { manifest, manifestJson: result.manifestJson, csv, entry, files, warnings };

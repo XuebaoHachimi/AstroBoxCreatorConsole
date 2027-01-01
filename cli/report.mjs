@@ -1,3 +1,4 @@
+import { reviewSummary } from "./content-check.mjs";
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 
@@ -57,6 +58,7 @@ function rowHtml(row) {
       <p>${escape(row.tags.join(" / "))}</p><p>${escape(row.devices.join(" · "))}</p>
       <h3>更新日志</h3><p class="text">${escape(draft.changelog ?? "未填写")}</p>
       <h3>关联链接</h3><div class="links">${links.join("")}</div></div></div>` : ""}
+    ${row.contentCheck ? `<p>${escape(reviewSummary(row.contentCheck))}</p><code class="resource">${escape(row.contentCheck.digest)}</code>` : ""}
     ${row.warnings.length ? `<ul>${row.warnings.map(w => "<li>" + escape(w) + "</li>").join("")}</ul>` : ""}
     ${media ? gallery(media) : ""}
   </section></details>`;

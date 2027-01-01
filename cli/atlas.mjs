@@ -150,6 +150,9 @@ export function atlasMetadata(game, overrides = {}) {
   if (labels.some(tag => /[,，;；\r\n]/.test(tag))) throw new Error("每个标签须单独填写，不能包含分隔符");
   return {
     gameId, itemId, itemName, description: summary, tags: labels, paidType,
+    ...(overrides.contentReview !== undefined && { contentReview: overrides.contentReview }),
+    sourceSignals: [["目录简介", game.description], ["目录分类", game.category], ["目录更新日志", game.changelog]]
+      .filter(([, value]) => typeof value === "string" && value.trim()),
     authors: [{ name: text(author, "作者账号"), bindABAccount: true }],
     links: gameLinks(gameId, overrides.links),
     downloads: devices.map(platformId => ({

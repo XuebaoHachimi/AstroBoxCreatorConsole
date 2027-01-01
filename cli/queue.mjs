@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { atlasMetadata, resourceId, validateGameId } from "./atlas.mjs";
-import { config, protocol } from "./creator.mjs";
+import { config, nsfw, protocol } from "./creator.mjs";
 import { resolveMedia } from "./media.mjs";
 import { readProfile, saveJob, saveJson, saveText } from "./jobs.mjs";
 import { renderQueue } from "./report.mjs";
@@ -84,8 +84,11 @@ async function runOne(job, snapshot, options) {
   const errors = [];
   let metadata, media;
   try {
-    const game = offline || profile.description !== undefined ? job.game : await completeDescription(job.game);
+    const game = offline ? job.game : await completeDescription(job.game);
     metadata = atlasMetadata(game, profile);
+    if (registered && nsfw.hasNsfwTag(registered.tags.split(";"))) {
+      metadata.sourceSignals.push(["线上已有标记", "NSFW"]);
+    }
     row.warnings.push(...metadata.warnings);
     row.devices = metadata.downloads.map(d => d.platformId);
     row.paidType = metadata.paidType;
@@ -118,7 +121,8 @@ async function runOne(job, snapshot, options) {
   }
   if (errors.length) throw new Error([...errors, ...(media?.missingArtwork ?? [])].join("；"));
 
-  const plan = await compileResource(metadata, media, snapshot.owner);
+  const plan = await compileResource(metadata, media, snapshot.owner, check => { row.contentCheck = check; });
+  row.tags = plan.entry.tags.split(";");
   row.fingerprint = fingerprint(plan);
   options.onPlan?.({ row, plan, metadata, registered });
   row.warnings = [...new Set([...row.warnings, ...plan.warnings])];

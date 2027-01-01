@@ -24,4 +24,5 @@ export const schema = await import("../app/logic/publish/manifest-schema.ts");
 export const install = await import("../app/logic/publish/plugin-install.ts");
 export const images = await import("../app/logic/publish/image-meta.ts");
 export const limits = await import("../app/logic/publish/pre-publish-checks.ts");
+export const nsfw = await import("../app/logic/publish/nsfw.ts");
 hook.deregister();

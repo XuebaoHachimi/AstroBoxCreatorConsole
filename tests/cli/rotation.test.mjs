@@ -209,3 +209,19 @@ test("缓存只能读取，同图跨组独立取向，不回写缓存，不重�
   assert.deepEqual(await readFile(source), wide);
   assert.equal((await stat(source, { bigint: true })).mtimeNs, origin.mtimeNs);
 });
+
+test("无需声明时，末张窄屏投稿副本允许旋转并通过本地回读", async t => {
+  const extra = png(7, 10, 17);
+  const { dir, run } = await fixture(t, { wide: 0, narrow: -90 }, {
+    screenshots_by_family: {
+      wide: [game.screenshots_by_family.wide[0], cdn("4/screenshots/wide", extra)],
+      narrow: game.screenshots_by_family.narrow,
+    },
+  });
+  await writeFile(join(dir, "resource.json"), JSON.stringify({ disclaimer: false }));
+  await writeFile(join(dir, "media/preview/03-battle.png"), extra);
+  const { row, plan } = await run();
+  assert.equal(plan.files.at(-1).rotation.family, "narrow");
+  assert.equal((await validateJob(row.job)).files, 5);
+  assert.equal(row.contentCheck.digest, (await run({ dryRun: true })).row.contentCheck.digest);
+});
