@@ -6,6 +6,8 @@ import { openCache } from "./cache.mjs";
 import { resolveMedia } from "./media.mjs";
 import { publicSnapshot, readSnapshot, completeDescription, validateOwner } from "./sources.mjs";
 import { runBatch, selectGames } from "./queue.mjs";
+import { githubClient, head, upstream } from "./github.mjs";
+import { discoverUpdates, printUpdates } from "./published.mjs";
 import { labels } from "./report.mjs";
 import { reviewSummary } from "./content-check.mjs";
 import { printDelivery, runDelivery } from "./delivery.mjs";
@@ -14,6 +16,7 @@ const usage = [
   "CreatorConsole CLI · AtlasHub 轻量版（默认只读线上数据）",
   "",
   "  ./abcc atlas list                       查看本人目录、已上架和在审资源",
+  "  ./abcc atlas updates                    查找本人已上架的 AtlasHub 游戏更新（只读）",
   "  ./abcc atlas sync [--media]             保存公开目录快照，可选补齐缺失的图标和截图",
   "  ./abcc atlas check <游戏 ID...> | --all  校验资料，不写文件",
   "  ./abcc atlas prepare <ID...> | --all     生成本地清单、素材映射和队列",
@@ -93,15 +96,15 @@ async function main() {
     const result = await validateJob(resolve(command));
     return print({ ...result, message: "本地复核通过 " + result.itemId + " · " + result.files + " 份媒体" }, values.json);
   }
-  if (!delivery && (group !== "atlas" || !["list", "sync", "prepare", "check", "compare", "status"].includes(command))) {
+  if (!delivery && (group !== "atlas" || !["list", "updates", "sync", "prepare", "check", "compare", "status"].includes(command))) {
     throw new Error("命令不支持，运行 ./abcc --help 查看用法");
   }
   const executeBatch = delivery || ["check", "prepare"].includes(command);
   if (values.all && ids.length) throw new Error("游戏 ID 与 --all 不能同时使用");
   if (executeBatch && !(values.all || ids.length)) throw new Error("请指定游戏 ID 或 --all");
   if (command === "compare" && ids.length !== 1) throw new Error("compare 需要一个已上架游戏 ID");
-  if (["status", "sync"].includes(command) && (ids.length || values.all)) throw new Error(command + " 无需指定游戏");
-  if (values.offline && ["compare", "sync"].includes(command)) throw new Error(command + " 需要访问公开数据");
+  if (["status", "sync", "updates"].includes(command) && (ids.length || values.all)) throw new Error(command + " 无需指定游戏");
+  if (values.offline && ["compare", "sync", "updates"].includes(command)) throw new Error(command + " 需要访问公开数据");
   if (values["dry-run"] && !delivery && command !== "prepare") throw new Error("--dry-run 仅适用于准备或远端动作");
   if (values.media && command !== "sync") throw new Error("--media 仅适用于 sync");
   const owner = validateOwner(values.owner ?? "XuebaoHachimi");
@@ -128,6 +131,14 @@ async function main() {
     const report = await readJson(join(out, "queue.json"));
     if (report.owner !== owner) throw new Error("上次队列与当前账号不同");
     return print(report, values.json);
+  }
+  if (command === "updates") {
+    const api = githubClient();
+    const snapshot = readSnapshot(await publicSnapshot(owner, true, await head(api, upstream)), owner);
+    const report = await discoverUpdates(snapshot, api);
+    printUpdates(report, values.json);
+    if (report.rows.some(row => row.state === "blocked")) process.exitCode = 2;
+    return;
   }
   const raw = values.offline ? await readJson(snapshotFile) : await publicSnapshot(owner, values["all-prs"]);
   const snapshot = readSnapshot(raw, owner);

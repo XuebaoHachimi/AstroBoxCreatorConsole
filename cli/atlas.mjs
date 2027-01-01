@@ -58,7 +58,7 @@ function fallbackDownloads(game, records = []) {
   return downloads;
 }
 
-function selectDevices(models, devices) {
+export function selectDevices(models, devices) {
   const supported = strings(models, "目录 supported_models");
   for (const model of supported) {
     if (!platforms.some(([, code]) => code === model)) throw new Error(`无法映射机型 ${model}`);

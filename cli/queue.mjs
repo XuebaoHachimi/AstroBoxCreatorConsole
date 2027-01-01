@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { atlasMetadata, resourceId, validateGameId } from "./atlas.mjs";
-import { config, nsfw, protocol } from "./creator.mjs";
+import { config, nsfw } from "./creator.mjs";
+import { pendingFor } from "./published.mjs";
 import { resolveMedia } from "./media.mjs";
 import { readProfile, saveJob, saveJson, saveText } from "./jobs.mjs";
 import { renderQueue } from "./report.mjs";
@@ -55,9 +56,7 @@ async function planBatch(snapshot, options) {
         row.commit = registered.repo_commit_hash;
         job.registered = registered;
       }
-      const submissionPath = protocol.buildSubmissionPath(owner, repoName);
-      const review = pending.find(p => [p.itemId, p.originalId].some(id => id && same(id, row.itemId)) ||
-        (p.path && same(p.path, submissionPath)));
+      const review = pendingFor(pending, owner, { id: row.itemId, repo_name: repoName });
       if (review) {
         row.state = "pending";
         row.pr = review.number;
