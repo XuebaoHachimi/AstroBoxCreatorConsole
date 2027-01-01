@@ -25,6 +25,7 @@
 - 截图按 AtlasHub 最新分组和顺序核对原图哈希，按指定方向生成投稿副本。按最终文件内容复用已上架路径。只调顺序时只改清单，换图时仅写有变化的文件。缺图时按需从 AtlasHub 读取该游戏当前发行的原图并核验 SHA-256。检查和纯预演只在内存处理缺图，本地准备分别将上架素材和缺失原图保存到 `published-media/` 和 `update-sources/`，不改写已有原图或 `media-cache/`。
 - `check`、`prepare`、`compare`、`upload`、`stage`、`submit` 都支持 `--edit`，需要联网并明确指定 ID。无法核对目录、资源归属、安装路由、扩展字段或已上架文件时会停止该款。自定义 ID 仍需提供匹配的 `resource.json`。内容复核与图标大小检查继续生效。
 - 更新版本时默认忽略本地首发文案和旧素材覆盖项。要刻意修改上架资料，在每一步同时传 `--edit --use-profile`，先检查 `resource.json` 中的字段及文件。为兼容原有的同版本改简介流程，未升级版本时仍支持直接填写 `description`。引用 `descriptionFile` 需显式启用本地覆盖。
+- 跨版本更新时，可在单款 `resource.json` 的 `intermediateReleases` 数组中放入 AtlasHub 已发布的中间版本记录，每条保留 `game_id`、`release_no`、`version_name`、`published_at`、`compatible_models` 和 `changelog`。每一步都要带 `--edit --use-profile`。CLI 仅为本次升级的兼容设备补入原发行号与目标发行号之间的日志，按发行号倒序排列，保留原历史。
 
 展开 `queue.html` 查看版本、文件、目录差异和各机型的完整日志。`--json` 中的 `update.changedFiles` 对照已收录提交，`update.catalogFields` 不含提交号。上传预演顶层的每行 `changedFiles` 对照资源仓库当前的 `main`，重试时两者可能不同。不会删除仓库中未引用的历史素材。
 

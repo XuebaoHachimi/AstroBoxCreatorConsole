@@ -105,6 +105,13 @@ function gameLinks(gameId, links) {
   });
 }
 
+export function releaseNotes(changelog) {
+  const content = text(changelog, "更新日志 changelog")
+    .replace(/^[ \t]*\d+(?:[.．](?!\d)|[、)）])[ \t]*/gm, "").trim();
+  if (!content) throw new Error("更新日志 changelog 缺少实际内容");
+  return content;
+}
+
 export function atlasMetadata(game, overrides = {}) {
   const gameId = validateGameId(game?.game_id);
   if (!overrides || typeof overrides !== "object" || Array.isArray(overrides)) throw new Error("覆盖配置必须是对象");
@@ -129,9 +136,7 @@ export function atlasMetadata(game, overrides = {}) {
   if (overrides.changelog === undefined && (changelog == null || (typeof changelog === "string" && !changelog.trim()))) {
     warnings.push("目录没有更新日志，已留空，可通过 changelog 补充。");
   } else {
-    content = text(changelog, "更新日志 changelog")
-      .replace(/^[ \t]*\d+(?:[.．](?!\d)|[、)）])[ \t]*/gm, "").trim();
-    if (!content) throw new Error("更新日志 changelog 缺少实际内容");
+    content = releaseNotes(changelog);
   }
   let summary = text(description, "游戏简介 description");
   if (overrides.description === undefined) {

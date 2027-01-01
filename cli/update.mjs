@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { atlasMetadata } from "./atlas.mjs";
+import { atlasMetadata, releaseNotes, selectDevices } from "./atlas.mjs";
 import { changedBlobs } from "./github.mjs";
 import { releaseBlobs } from "./upload.mjs";
 import { nsfw } from "./creator.mjs";
@@ -17,6 +17,23 @@ export function mergeLogs(latest, history = []) {
     seen.add(key);
   }
   return logs;
+}
+
+// Only fill gaps between the approved device release and the new release.
+function intermediateLogs(game, records = []) {
+  if (!Array.isArray(records)) throw new Error("intermediateReleases 必须是数组");
+  const seen = new Set();
+  return records.map(row => {
+    const code = row?.release_no;
+    if (row?.game_id !== game.game_id || !Number.isSafeInteger(code) || code < 1 || code >= game.release ||
+        seen.has(code) || typeof row.version_name !== "string" || !row.version_name.trim() ||
+        !Number.isFinite(Date.parse(row.published_at)) || Date.parse(row.published_at) > Date.now()) {
+      throw new Error("中间发行记录无效，请核对游戏、发行号与发布时间");
+    }
+    seen.add(code);
+    return { code, devices: selectDevices(row.compatible_models),
+      log: { version: row.version_name.trim(), content: releaseNotes(row.changelog) } };
+  }).sort((a, b) => b.code - a.code);
 }
 
 export function updateMetadata(game, published, update, profile, useProfile = false) {
@@ -43,6 +60,7 @@ export function updateMetadata(game, published, update, profile, useProfile = fa
   if (!useProfile || profile.author === undefined) meta.authors = item.author;
   const next = new Map(meta.downloads.map(d => [d.platformId, d]));
   const advancing = new Set(update.changes.map(d => d.platformId));
+  const gaps = intermediateLogs(game, useProfile ? profile.intermediateReleases : undefined);
   const platforms = useProfile && profile.devices ? profile.devices : Object.keys(downloads);
   meta.downloads = platforms.map(platformId => {
     const prev = downloads[platformId], target = next.get(platformId);
@@ -61,7 +79,9 @@ export function updateMetadata(game, published, update, profile, useProfile = fa
       return { platformId, file: null, version: prev.version, versionCode: prev.versionCode, updatelogs: history };
     }
     if (!target || target.versionCode < prev.versionCode) throw new Error("未找到安全的更新目标 " + platformId);
-    return { ...target, updatelogs: mergeLogs(target.updatelogs, history) };
+    const skipped = gaps.filter(r => r.code > prev.versionCode && r.code < target.versionCode &&
+      r.devices.includes(platformId)).map(r => r.log);
+    return { ...target, updatelogs: mergeLogs([...target.updatelogs, ...skipped], history) };
   });
   if (update.retained.length) meta.warnings.push("保留原机型的兼容版本 " + update.retained.map(d => d.platformId).join("、"));
   return meta;

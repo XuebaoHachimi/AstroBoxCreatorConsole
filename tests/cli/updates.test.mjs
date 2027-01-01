@@ -325,3 +325,26 @@ test("接管目标错误、上架资源损坏和未识别字段均不能静默�
     assert.throws(() => mediaPath(target), /路径异常/);
   }
 });
+
+test("跨版本更新按发行号倒序插入各机型适用的日志，排除已收录、重复和未发布的发行", async t => {
+  const { state, deliver, prepare, dir, writes } = await publishedFixture(t);
+  state.games[0].release = 7;
+  const gap = { game_id: id, release_no: 5, version_name: "1.3.0", compatible_models: ["o66"],
+    published_at: "2026-01-01T00:00:00Z", changelog: "1. 调整按钮" };
+  const other = { ...gap, release_no: 6, version_name: "1.3.1", changelog: "修复存档", compatible_models: ["n67", "o66"] };
+  const set = intermediateReleases => writeFile(join(dir, "resource.json"), JSON.stringify({ intermediateReleases }));
+  await set([gap, { ...gap, release_no: 4, changelog: "忽略旧版" }, other]);
+  const row = await prepare({ useProfile: true });
+  assert.equal(row.state, "reference", row.reason);
+  const logs = p => row.draft.logs.find(d => d.platform === p).logs;
+  assert.deepEqual(logs("xmb10").map(x => x.content), ["最新说明", "修复存档", "调整按钮", "新增项目"]);
+  assert.deepEqual(logs("xmb10nfc"), logs("xmb10"));
+  assert.deepEqual(logs("xmb9p").map(x => x.version), ["1.4.0", "1.3.1", "1.2.3"]);
+  assert.deepEqual((await deliver({ useProfile: true })).update, row.update);
+  assert.equal((await deliver()).update.histories[0].logs.length, 2);
+  for (const bad of [gap, { ...other, game_id: "wrong.game" }, { ...other, release_no: 7 }, { ...other, published_at: null }]) {
+    await set([gap, bad]);
+    assert.match((await deliver({ useProfile: true })).reason, /中间发行记录无效/);
+  }
+  assert.equal(writes.length, 0);
+});
